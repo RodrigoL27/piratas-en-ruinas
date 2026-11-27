@@ -260,6 +260,7 @@ class Sea extends Phaser.Scene {
     this.trails=[[],[]]
     this.lastWake=[0,0]
     this.hitTexts=[]
+    this.iconosBarco=[]
     this.mini=this.add.graphics().setScrollFactor(0)
     const cam=this.cameras.main
     cam.setBounds(0,0,arena.width,arena.height)
@@ -353,6 +354,10 @@ class Sea extends Phaser.Scene {
   update(_time,delta){
     if(!state||!room)return
     const cam=this.cameras.main
+    if(this.drawShips && (this.drawRound!==state.round || this.drawTime>state.time)){
+      this.renacer=this.time.now
+      this.hundimiento=null
+    }
     const reset=!this.drawShips||this.drawRound!==state.round||this.drawTime>state.time
     this.drawRound=state.round
     this.drawTime=state.time
@@ -400,6 +405,11 @@ class Sea extends Phaser.Scene {
     cam.centerOn(cameraPoint.x,cameraPoint.y)
     const g=this.world.clear()
     const now=this.time.now
+    if(!this.hundimiento && (state.status==='round'||state.status==='finished')){
+      this.hundimiento={id:1-state.winner,at:now}
+    }
+    const edadHundimiento=now-(this.hundimiento?.at??-Infinity)
+    const edadRenacer=now-(this.renacer??-Infinity)
     this.wake.clear()
     for(const [id,boat] of this.drawShips.entries()){
       const trail=this.trails[id]
@@ -423,6 +433,7 @@ class Sea extends Phaser.Scene {
     }
     if(this.keys.SPACE.isDown)g.lineStyle(2,0x8eeef4,.6).strokeCircle(p.x,p.y,340)
     if(p.goal)g.lineStyle(2,0xb3ffdb).strokeCircle(p.goal.x,p.goal.y,10)
+    let iconosVisibles=0
     const ship=(s,color)=>{
       const local=([x,y])=>new Phaser.Math.Vector2(
         s.x+x*Math.cos(s.angle)-y*Math.sin(s.angle),
@@ -467,12 +478,106 @@ class Sea extends Phaser.Scene {
       }
       g.fillStyle(0x11333b).fillRect(s.x-26,s.y-41,52,8)
       g.fillStyle(color).fillRect(s.x-24,s.y-39,48*s.hp/100,4)
-      if(s.slow>state.time||s.shield>state.time||s.blind>state.time){
-        g.lineStyle(2,s.blind>state.time?0xcb8cff:0x8deaff).strokeCircle(s.x,s.y,32)
+      const restante=fin=>Math.max(0,(fin??0)-state.time)
+      const cura=10-restante(s.cool?.cura)
+      const hielo=restante(s.slow)>0
+      const escudo=restante(s.shield)>0
+      const rapidez=restante(s.rapid)>0
+      const oculto=s===p&&restante(s.invisibleHasta)>0
+      const iconos=[]
+      if(cura>=0&&cura<1.15){
+        iconos.push(['⚗',0x91ffad,Math.min(1,(1.15-cura)*2),cura*21])
+        for(let i=0;i<6;i++){
+          const fase=(cura+i/6)%1
+          const x=s.x+Math.cos(i*2.4)*23
+          const y=s.y+10-fase*51
+          g.lineStyle(2,0x91ffad,(1-fase)*.85)
+            .lineBetween(x-3,y,x+3,y).lineBetween(x,y-3,x,y+3)
+        }
+      }
+      if(escudo){
+        iconos.push(['⛨',0xa8bbff,1,0])
+        g.fillStyle(0x6699ff,.09).fillCircle(s.x,s.y,32)
+        g.lineStyle(2,0xa8bbff,.64+.22*Math.sin(now/170)).strokeCircle(s.x,s.y,32)
+      }
+      if(rapidez){
+        iconos.push(['⇶',0xffcd77,1,0])
+        for(let i=0;i<3;i++){
+          const fase=(now/380+i/3)%1
+          const x=-21-fase*23
+          const y=(i-1)*7
+          line([x-7,y],[x,y],2,0xffcd77,1-fase)
+        }
+      }
+      if(hielo){
+        iconos.push(['❄',0xaff4ff,1,0])
+        polygon(hull,0x91e9ff,.49)
+        for(const [x,y] of [[-22,7],[-9,-9],[8,8],[19,-5]]){
+          polygon([[x-5,y+3],[x,y-8],[x+4,y+3]],0xcaf8ff,.82)
+          line([x,y-7],[x,y+3],1,0x79bacf,.8)
+        }
+      }
+      if(oculto){
+        iconos.push(['⚑',0xd7b4ff,.72,0])
+        g.lineStyle(2,0xd7b4ff,.16+.09*Math.sin(now/210)).strokeEllipse(s.x,s.y,62,39)
+      }
+      if(restante(s.blind)>0)g.lineStyle(2,0xcb8cff,.75).strokeCircle(s.x,s.y,36)
+      for(const [i,[simbolo,tono,opacidad,elevacion]] of iconos.entries()){
+        const indice=iconosVisibles++
+        this.iconosBarco[indice]??=this.add.text(0,0,'',{
+          fontFamily:'Segoe UI Symbol, sans-serif',fontSize:'20px',stroke:'#10252c',strokeThickness:4,
+        }).setOrigin(.5).setDepth(2)
+        const icono=this.iconosBarco[indice]
+        if(icono.text!==simbolo)icono.setText(simbolo)
+        icono.setColor('#'+tono.toString(16)).setAlpha(opacidad)
+          .setPosition(s.x+(i-(iconos.length-1)/2)*21,s.y-55-elevacion+Math.sin(now/170+i)*2)
+          .setVisible(true)
       }
     }
-    if(visible){if(p.auto)g.lineStyle(2,0xffca6a).strokeCircle(rival.x,rival.y,32);ship(rival,0xff6771)}
-    ship(p,0x82f9a5)
+    const calavera=(barco,edad,duracion,regreso)=>{
+      if(edad>=duracion)return
+      const fase=edad/duracion
+      const brillo=Math.min(1,fase*10,(1-fase)*4)
+      const color=regreso?0x7effc5:0xc88bfa
+      const y=barco.y-38-44*fase
+      const escala=.75+.65*Math.sin(fase*Math.PI)
+      for(let i=0;i<2;i++){
+        const onda=(fase+i*.21)%1
+        g.lineStyle(2,color,brillo*(1-onda)*.8)
+          .strokeEllipse(barco.x,barco.y,22+130*onda,12+62*onda)
+      }
+      for(let i=0;i<12;i++){
+        const angulo=i*Math.PI/6+fase*1.4
+        const radio=regreso?65*(1-fase):12+62*fase
+        const punto=advance(barco,angulo,radio)
+        g.fillStyle(color,brillo*.72).fillCircle(punto.x,punto.y,1.5+i%3)
+      }
+      const x=barco.x
+      const d=16*escala
+      g.lineStyle(4*escala,0xdac9a5,brillo*.88)
+        .lineBetween(x-d,y+8*escala,x+d,y+21*escala)
+        .lineBetween(x+d,y+8*escala,x-d,y+21*escala)
+      g.fillStyle(color,brillo*.25).fillCircle(x,y,24*escala)
+      g.fillStyle(0xffecd0,brillo).fillEllipse(x,y,31*escala,26*escala)
+        .fillRoundedRect(x-9*escala,y+5*escala,18*escala,13*escala,2*escala)
+      g.fillStyle(0x14212b,brillo).fillCircle(x-6*escala,y,4*escala)
+        .fillCircle(x+6*escala,y,4*escala)
+        .fillTriangle(x,y+4*escala,x-2*escala,y+9*escala,x+2*escala,y+9*escala)
+      for(const lado of [-1,1]){
+        g.lineStyle(1,0x685b59,brillo)
+          .lineBetween(x+lado*3*escala,y+12*escala,x+lado*3*escala,y+17*escala)
+      }
+    }
+    if(visible){
+      if(rival.hp>0){
+        if(p.auto)g.lineStyle(2,0xffca6a).strokeCircle(rival.x,rival.y,32)
+        ship(rival,0xff6771)
+      }else if(this.hundimiento?.id===1-room.slot)calavera(rival,edadHundimiento,1450,false)
+    }
+    if(p.hp>0)ship(p,0x82f9a5)
+    else if(this.hundimiento?.id===room.slot)calavera(p,edadHundimiento,1450,false)
+    calavera(p,edadRenacer,1150,true)
+    for(let i=iconosVisibles;i<this.iconosBarco.length;i++)this.iconosBarco[i].setVisible(false)
     for(const b of state.shots){
       const heavy=b.kind==='q', blind=b.kind==='r'
       const color=blind?0xbd73ff:heavy?0xff984b:b.id===room.slot?0xffdf8a:0xff697a

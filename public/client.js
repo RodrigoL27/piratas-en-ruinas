@@ -1,245 +1,370 @@
-export const arena = { width: 2800, height: 1700, islands: [
-  { x: 1000, y: 565, radio: 132 },
-  { x: 1820, y: 1150, radio: 155 },
-  { x: 530, y: 440, radio: 25 },
-  { x: 1390, y: 1090, radio: 32 },
-  { x: 2280, y: 650, radio: 29 },
-  { x: 620, y: 1130, radio: 31 },
-  { x: 1080, y: 970, radio: 26 },
-  { x: 1810, y: 470, radio: 33 },
-  { x: 2380, y: 1280, radio: 36 },
-] }
-const clamp = (n,min,max) => Math.max(min,Math.min(max,n))
-const range = 340
-const W_RECARGA = 8
-const W_MAX = 2
-const ORO_INICIAL = 12
-const ESPERA_REPARACION = 3
-const invisible = (barco, time) => barco.invisibleHasta > time
+const el = id => document.getElementById(id)
+let arena
+async function cargarArena(){
+  const response=await fetch('/arena')
+  if(!response.ok)throw new Error('No se pudo cargar el mapa ('+response.status+'). Intenta otra vez.')
+  return response.json()
+}
+const mini={x:1226,y:24,width:190,height:116}
+const advance=(p,a,n)=>({x:p.x+Math.cos(a)*n,y:p.y+Math.sin(a)*n})
+let room, state, cameraPoint, session, pending=false
+let audio
+const tonos={
+  q:[155,52,'triangle'],w:[185,410,'sine'],e:[520,92,'sawtooth'],r:[350,120,'triangle'],
+  armadura:[240,145,'triangle'],cura:[440,660,'sine'],rapidez:[320,640,'triangle'],
+  hielo:[730,455,'sine'],invisibilidad:[220,85,'sine'],impacto:[105,40,'triangle'],
+}
+document.addEventListener('pointerdown',()=>{
+  if(!globalThis.AudioContext)return
+  audio??=new AudioContext()
+  if(audio.state==='suspended')void audio.resume().catch(()=>{})
+},{passive:true})
 
-function registrarCombate(barco, time) {
-  barco.ultimoCombate = time
-  if (invisible(barco,time)) {
-    barco.invisibleHasta = 0
-    barco.cool.invisibilidad = time + 30
-  }
-}
-
-export function vistaDuelo(g, slot) {
-  const oculto = invisible(g.ships[1-slot],g.time)
-  return {
-    ...g,
-    ships: g.ships.map((ship,id)=>oculto && id!==slot
-      ? {hidden:true, x:0, y:0, angle:0}
-      : ship),
-    shots: oculto ? g.shots.filter(shot=>shot.id===slot) : g.shots,
-    rays: oculto ? g.rays.filter(ray=>ray.id===slot) : g.rays,
-    hits: oculto ? g.hits.filter(hit=>hit.id===slot) : g.hits,
-  }
-}
-const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y)
-const move = (p,angle,len) => ({x:p.x+Math.cos(angle)*len,y:p.y+Math.sin(angle)*len})
-const bounded = p => ({x:clamp(p.x,28,arena.width-28),y:clamp(p.y,28,arena.height-28)})
-const ready = {q:5,w:W_RECARGA,e:6,r:14,cura:10,armadura:15,rapidez:14,hielo:12}
-
-function entry(a,b,p,r) {
-  const dx=b.x-a.x, dy=b.y-a.y, x=a.x-p.x, y=a.y-p.y
-  const c=x*x+y*y-r*r, dot=x*dx+y*dy, n=dx*dx+dy*dy
-  if (c<=0) return 0
-  const disc=dot*dot-n*c
-  if (!n || dot>=0 || disc<0) return Infinity
-  const t=(-dot-Math.sqrt(disc))/n
-  return t<=1 ? t : Infinity
-}
-const mix=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t})
-function coast(a,b,r) {
-  let t=Infinity, island
-  for (const i of arena.islands) {
-    const next=entry(a,b,i,i.radio+r)
-    if (next<t) { t=next; island=i }
-  }
-  return {t,island}
-}
-function sail(a,b,slide=true) {
-  b=bounded(b)
-  const {t,island}=coast(a,b,24)
-  if (!island) return b
-  const p=mix(a,b,Math.max(0,t-0.25/Math.max(1,distance(a,b))))
-  if (!slide) return p
-  const angle=Math.atan2(p.y-island.y,p.x-island.x)+Math.PI/2
-  const along=(b.x-p.x)*Math.cos(angle)+(b.y-p.y)*Math.sin(angle)
-  return sail(p,move(p,angle,along),false)
-}
-function ships() {
-  return [[160,160,0],[2640,1540,Math.PI]].map(([x,y,angle])=>({
-    x,y,angle,hp:100,speed:0,goal:null,auto:false,cool:{},next:0,
-    shield:0,rapid:0,slow:0,blind:0,dash:null,wCargas:W_MAX,wRecarga:0,invisibleHasta:0,ultimoCombate:null,oro:ORO_INICIAL,ultimaAmenaza:0,proximaReparacion:0,reparando:false,
-  }))
-}
-export const newDuel=()=>({ships:ships(),score:[0,0],round:1,status:'waiting',time:0,shots:[],rays:[],hits:[],winner:null})
-function shoot(g,id,kind,angle) {
-  const [speed,left,damage,radius]=({basic:[420,340,10,4],q:[540,420,16,7],r:[560,440,0,8]})[kind]
-  registrarCombate(g.ships[id],g.time)
-  const {x,y}=g.ships[id]
-  g.shots.push({x,y,id,kind,angle,speed,left,damage,radius})
-}
-export function command(g,id,input) {
-  if (g.status==='finished' && input.action==='rematch') {
-    Object.assign(g,newDuel(),{status:'playing'})
-    return
-  }
-  if (g.status!=='playing') return
-  const p=g.ships[id], enemy=g.ships[1-id], action=input.action
-  const point={x:input.x,y:input.y}
-  const aimed=Number.isFinite(point.x)&&Number.isFinite(point.y)&&Math.abs(point.x)<10000&&Math.abs(point.y)<10000
-  if ((action==='navigate' || action==='navigateMap') && aimed) {
-    if (action==='navigate' && !invisible(enemy,g.time) && distance(point,enemy)<=28 && distance(p,enemy)<=490) {
-      p.auto=true
-    } else {
-      p.goal=bounded(point)
-    }
-    return
-  }
-  if (action==='invisibilidad') {
-    if ((p.cool.invisibilidad??0)>g.time || g.time-(p.ultimoCombate??-Infinity)<5) return
-    p.invisibleHasta=g.time+15
-    p.cool.invisibilidad=p.invisibleHasta+30
-    p.auto=false
-    enemy.auto=false
-    return
-  }
-  if (!Object.hasOwn(ready,action) || (p.cool[action]??0)>g.time) return
-  if (['q','w','e','r'].includes(action) && (!aimed || distance(p,point)<1)) return
-  const angle=Math.atan2(point.y-p.y,point.x-p.x)
-  switch(action) {
-    case 'q': case 'r': shoot(g,id,action,angle); break
-    case 'w': {
-      if (p.wCargas===0 || p.dash) return
-      const end=sail(p,move(p,angle,110),false)
-      if (distance(p,end)<1) return
-      p.dash={start:{x:p.x,y:p.y},end,at:g.time}
-      p.goal=null
-      p.speed=0
-      if (p.wCargas===W_MAX) p.wRecarga=g.time+W_RECARGA
-      p.wCargas--
-      return
-    }
-    case 'e': {
-      const start={x:p.x,y:p.y}, end=move(start,angle,500)
-      const length=500*Math.min(1,coast(start,end,14).t)
-      if (length<1) return
-      registrarCombate(p,g.time)
-      g.rays.push({start,angle,length,id,at:g.time+0.5,previous:0,hit:false})
-      break
-    }
-    case 'cura': if(p.hp===100)return; p.hp=Math.min(100,p.hp+12); break
-    case 'armadura': p.shield=g.time+3; break
-    case 'rapidez': p.rapid=g.time+4;p.next=Math.min(p.next,g.time+0.65);break
-    case 'hielo':
-      if(invisible(enemy,g.time) || !p.auto || distance(p,enemy)>range || coast(p,enemy,0).island) return
-      registrarCombate(p,g.time)
-      registrarCombate(enemy,g.time)
-      enemy.slow=g.time+2.5
-      break
-  }
-  p.cool[action]=g.time+ready[action]
-}
-function hit(g,id,amount,kind) {
-  const p=g.ships[id]
-  registrarCombate(p,g.time)
-  if(kind==='r') p.blind=g.time+2.5
-  if(p.shield>g.time) amount=Math.round(amount*0.65)
-  p.hp=Math.max(0,p.hp-amount)
-  g.hits.push({ id, x:p.x,y:p.y,amount,kind,at:g.time })
-  if(p.hp>0) return
-  g.score[1-id]++
-  g.winner=1-id
-  g.status=g.score[1-id]===2?'finished':'round'
-  g.resume=g.time+1.7
-}
-function reparar(g,p,e) {
-  if (!invisible(e,g.time) && distance(p,e)<=range) p.ultimaAmenaza=g.time
-  const aSalvo = g.time-Math.max(p.ultimaAmenaza,p.ultimoCombate??0)>=ESPERA_REPARACION
-  if (!aSalvo || p.hp>=100 || p.oro===0) {
-    p.proximaReparacion=0
-    p.reparando=false
-    return
-  }
-  if (!p.proximaReparacion) p.proximaReparacion=g.time
-  p.reparando=true
-  if (g.time<p.proximaReparacion) return
-  p.hp++
-  p.oro--
-  p.proximaReparacion=g.time+1
-  p.reparando=p.hp<100 && p.oro>0
+function sonar(tipo){
+  if(audio?.state!=='running')return
+  const [inicio,fin,onda]=tonos[tipo]
+  const ahora=audio.currentTime
+  const oscilador=audio.createOscillator()
+  const ganancia=audio.createGain()
+  oscilador.type=onda
+  oscilador.frequency.setValueAtTime(inicio,ahora)
+  oscilador.frequency.exponentialRampToValueAtTime(fin,ahora+.14)
+  ganancia.gain.setValueAtTime(.001,ahora)
+  ganancia.gain.linearRampToValueAtTime(tipo==='e'?.038:.065,ahora+.018)
+  ganancia.gain.exponentialRampToValueAtTime(.001,ahora+.19)
+  oscilador.connect(ganancia).connect(audio.destination)
+  oscilador.start(ahora)
+  oscilador.stop(ahora+.2)
+  oscilador.onended=()=>{oscilador.disconnect();ganancia.disconnect()}
 }
 
-export function tick(g,dt) {
-  if(!['playing','round'].includes(g.status)) return
-  g.time+=dt
-  if(g.status==='round') {
-    if(g.time>=g.resume) Object.assign(g,{ships:ships().map(ship=>({...ship,ultimaAmenaza:g.time})),shots:[],rays:[],hits:[],round:g.round+1,status:'playing',winner:null})
-    return
-  }
-  g.hits=g.hits.filter(h=>g.time-h.at<0.55)
-  for(const [id,p] of g.ships.entries()) {
-    if (p.wCargas<W_MAX && g.time>=p.wRecarga) {
-      p.wCargas++
-      p.wRecarga=p.wCargas<W_MAX ? p.wRecarga+W_RECARGA : 0
-    }
-    if (p.dash) {
-      const t=clamp((g.time-p.dash.at)/0.14,0,1)
-      Object.assign(p,mix(p.dash.start,p.dash.end,1-(1-t)**2))
-      if(t===1)p.dash=null
-    } else {
-      let target=0
-      if(p.goal) {
-        const d=distance(p,p.goal)
-        if(d<=8){p.goal=null;p.speed=0}
-        else {
-          const angle=Math.atan2(p.goal.y-p.y,p.goal.x-p.x)
-          const diff=Math.atan2(Math.sin(angle-p.angle),Math.cos(angle-p.angle))
-          p.angle+=clamp(diff,-7*dt,7*dt)
-          target=Math.min(210,d*4)*Math.max(0,Math.cos(diff))
+async function api(path,data){
+  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+  const result=await response.json().catch(()=>null)
+  if(!response.ok||!result)throw new Error(result?.error||'El servidor no respondió correctamente ('+response.status+'). Intenta otra vez.')
+  return result
+}
+async function enter(path,data){
+  el('error').textContent=''
+  if(pending)return
+  pending=true
+  el('create').disabled=true
+  el('error').textContent='Conectando…'
+  try{
+    arena??=await cargarArena()
+    room=await api(path,data)
+    iniciarJuego()
+    el('lobby').hidden=true
+    el('hud').hidden=false
+    receiveStates()
+  }catch(e){el('error').textContent=e.message}finally{pending=false;el('create').disabled=false}
+}
+el('create').onclick=()=>enter('/create',{})
+el('join').onsubmit=e=>{e.preventDefault();enter('/join',{code:el('code').value.trim()})}
+async function receiveStates(){
+  try {
+    const response=await fetch('/stream',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(room),
+    })
+    if(!response.ok||!response.body)throw new Error('Transmisión no disponible')
+    const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
+    let buffer=''
+    try {
+      while(true){
+        const {value,done}=await reader.read()
+        if(done)break
+        buffer+=value
+        let end
+        while((end=buffer.indexOf('\n'))!==-1){
+          state=JSON.parse(buffer.slice(0,end))
+          buffer=buffer.slice(end+1)
         }
       }
-      p.speed+=clamp(target-p.speed,-360*dt,240*dt)
-      Object.assign(p,sail(p,move(p,p.angle,p.speed*dt*(p.slow>g.time?0.65:1))))
+    } finally {
+      await reader.cancel().catch(()=>{})
+      reader.releaseLock()
     }
-    const e=g.ships[1-id]
-    if (p.auto && !invisible(e,g.time) && distance(p,e)<=range && p.next<=g.time && p.blind<=g.time) {
-      shoot(g,id,'basic',Math.atan2(e.y-p.y,e.x-p.x))
-      p.next=g.time+(p.rapid>g.time?0.65:1)
+  } catch {
+    // El cliente puede seguir jugando si la ruta de streaming no responde.
+  }
+  poll()
+}
+async function poll(){
+  try{state=await api('/state',room)}
+  catch(e){el('hint').textContent=e.message}
+  setTimeout(poll,50)
+}
+function send(action,p={}){
+  if(room)void api('/input',{...room,action,x:p.x,y:p.y}).catch(e=>{el('hint').textContent=e.message})
+}
+el('again').onclick=()=>send('rematch')
+// Completa el HUD si el navegador todavía tiene el HTML anterior.
+const buffs=el('buffs')
+let tray=el('ability-tray')
+if(!tray){
+  tray=document.createElement('div')
+  tray.id='ability-tray'
+  buffs.before(tray)
+  tray.append(buffs)
+}
+for(const id of ['oro','skills']){
+  if(el(id))continue
+  const row=document.createElement('div')
+  row.id=id
+  tray.insertBefore(row,buffs)
+}
+
+const buttons=[]
+for(const [key,label,icon,full,hint] of [
+  ['q','Cañonazo','●',5,'Proyectil hacia el cursor'],
+  ['w','Impulso','»',8,'Salto hacia el cursor, dos cargas'],
+  ['e','Tormenta','ϟ',6,'Rayo con aviso'],
+  ['r','Cegadora','◉',14,'Bloquea los básicos del rival'],
+  ['armadura','Armadura','⛨',15,'Reduce el daño recibido'],
+  ['cura','Cura','⚗',10,'Recupera hasta 12 de vida'],
+  ['rapidez','Rapidez','⇶',14,'Acelera tus disparos básicos'],
+  ['hielo','Hielo','❄',12,'Ralentiza al rival fijado'],
+  ['invisibilidad','Invisibilidad','⚑',30,'Te oculta hasta 15 s fuera de combate'],
+]){
+  const keyboard=key.length===1
+  const button=document.createElement(keyboard?'div':'button')
+  button.className='ability'
+  button.dataset.key=key
+  const title=(keyboard?key.toUpperCase()+' · ':'')+label+' · '+hint
+  button.title=title
+  button.setAttribute('aria-label',title)
+  const symbol=document.createElement('span')
+  symbol.textContent=icon
+  const timer=document.createElement('small')
+  const badge=document.createElement('b')
+  badge.textContent=keyboard?key.toUpperCase():''
+  const caption=document.createElement('em')
+  caption.textContent=keyboard?label:''
+  button.append(symbol,timer,badge,caption)
+  if(!keyboard){
+    button.type='button'
+    button.onclick=()=>send(key)
+  }
+  buttons.push({key,button,timer,badge,full,title,keyboard})
+  el(keyboard?'skills':'buffs').append(button)
+}
+class Sea extends Phaser.Scene {
+  create(){
+      const mar = this.add.graphics()
+      mar.fillStyle(0x0b6476)
+      mar.fillGradientStyle(0x0b6476, 0x0f8191, 0x0a566a, 0x087182)
+      mar.fillRect(0, 0, arena.width, arena.height)
+  
+      mar.lineStyle(2, 0x9ee6e8, 0.18)
+      for (let y = 65; y < arena.height - 40; y += 68) {
+        for (let x = 55 + (Math.floor(y / 68) % 2) * 35; x < arena.width - 45; x += 97) {
+          mar.lineBetween(x, y, x + 16 + (x + y) % 19, y)
+        }
+      }
+  
+      mar.lineStyle(24, 0x163d48)
+      mar.strokeRect(12, 12, arena.width - 24, arena.height - 24)
+      mar.lineStyle(3, 0x82d6cf, 0.65)
+      mar.strokeRect(28, 28, arena.width - 28 * 2, arena.height - 28 * 2)
+  
+      for (const { x, y, radio } of arena.islands) {
+        const halo = Math.min(37, radio * 0.45)
+        mar.fillStyle(0x57d9ca, 0.23).fillCircle(x, y, radio + halo)
+        mar.fillStyle(0x76e2bf, 0.33).fillCircle(x, y, radio + halo / 2)
+        mar.fillStyle(0xe8cb86).fillCircle(x, y, radio)
+        mar.lineStyle(4, 0xdff7df, 0.65).strokeCircle(x, y, radio + 2)
+        mar.fillStyle(0x548a58).fillCircle(x - 5, y - 7, radio * 0.76)
+        mar.fillStyle(0x2a634d).fillCircle(x + 12, y + 4, radio * 0.54)
+        mar.fillStyle(0x61896f).fillCircle(x - radio * 0.23, y + radio * 0.15, radio * 0.15)
+        mar.fillStyle(0x91a888).fillCircle(x - radio * 0.27, y + radio * 0.11, radio * 0.09)
+      }
+    this.world=this.add.graphics()
+    this.wake=this.add.graphics().setDepth(-0.1)
+    mar.setDepth(-1)
+    this.trails=[[],[]]
+    this.lastWake=[0,0]
+    this.hitTexts=[]
+    this.mini=this.add.graphics().setScrollFactor(0)
+    const cam=this.cameras.main
+    cam.setBounds(0,0,arena.width,arena.height)
+    this.input.mouse.disableContextMenu()
+    const aim=()=>cam.getWorldPoint(this.input.activePointer.x,this.input.activePointer.y)
+    this.input.on('pointerdown',p=>{
+      if(p.button!==0 && p.button!==2)return
+      const {x,y,width,height}=mini
+      if(p.x>=x-4 && p.x<=x+width+4 && p.y>=y-4 && p.y<=y+height+4){
+        send('navigateMap',{
+          x:Phaser.Math.Clamp((p.x-x)/width,0,1)*arena.width,
+          y:Phaser.Math.Clamp((p.y-y)/height,0,1)*arena.height,
+        })
+        return
+      }
+
+      if(p.button===2)send('navigate',aim())
+    })
+    this.keys=this.input.keyboard.addKeys('Q,W,E,R,SPACE')
+    for(const k of ['Q','W','E','R'])this.keys[k].on('down',(key,event)=>{if(!event.repeat)send(k.toLowerCase(),aim())})
+  }
+  update(_time,delta){
+    if(!state||!room)return
+    const cam=this.cameras.main
+    const reset=!this.drawShips||this.drawRound!==state.round||this.drawTime>state.time
+    this.drawRound=state.round
+    this.drawTime=state.time
+    const ease=1-Math.exp(-Math.min(delta,50)/58)
+    if(reset){
+      this.drawShips=state.ships.map(ship=>({...ship}))
+      this.sonidosVistos=new Set()
+      for(const {button} of buttons){
+        delete button.dataset.previous
+        delete button.dataset.cast
+      }
+    }
+    else this.drawShips=this.drawShips.map((draw,id)=>{
+      const next=state.ships[id]
+      if(next.hidden||draw.hidden)return {...next}
+      const angle=next.angle-draw.angle
+      return {...next,
+        x:draw.x+(next.x-draw.x)*ease,
+        y:draw.y+(next.y-draw.y)*ease,
+        angle:draw.angle+Math.atan2(Math.sin(angle),Math.cos(angle))*ease,
+      }
+    })
+    const [p,rival]=[this.drawShips[room.slot],this.drawShips[1-room.slot]]
+    const dist=Math.hypot(p.x-rival.x,p.y-rival.y)
+    const visible=!rival.hidden && dist<=490
+    if(session!==state.round || (this.lastTime??0)>state.time){
+      this.trails=[[],[]]
+      this.lastWake=[0,0]
+    }
+    this.lastTime=state.time
+    if(session!==state.round || !cameraPoint || Math.hypot(cameraPoint.x-p.x,cameraPoint.y-p.y)>750){
+      cameraPoint={x:p.x,y:p.y};session=state.round
+    }
+    cameraPoint.x+=(p.x-cameraPoint.x)*0.18
+    cameraPoint.y+=(p.y-cameraPoint.y)*0.18
+    cam.centerOn(cameraPoint.x,cameraPoint.y)
+    const g=this.world.clear()
+    const now=this.time.now
+    this.wake.clear()
+    for(const [id,boat] of this.drawShips.entries()){
+      const trail=this.trails[id]
+      const show=id===room.slot||visible
+      if(!show){trail.length=0;continue}
+      if((boat.speed>25||boat.dash)&&now-this.lastWake[id]>65){
+        const origin=advance(boat,boat.angle,-22)
+        trail.push({...origin,angle:boat.angle,at:now,dash:Boolean(boat.dash)})
+        this.lastWake[id]=now
+      }
+      while(trail.length&&now-trail[0].at>450)trail.shift()
+      for(const foam of trail){
+        const t=(now-foam.at)/450
+        const size=3+t*11
+        for(const side of [-1,1]){
+          const step=advance(foam,foam.angle+side*Math.PI/2,size)
+          this.wake.fillStyle(foam.dash?0xc1fff8:0x94e2e4,(1-t)*.42)
+            .fillCircle(step.x,step.y,2+t*4)
+        }
+      }
+    }
+    if(this.keys.SPACE.isDown)g.lineStyle(2,0x8eeef4,.6).strokeCircle(p.x,p.y,340)
+    if(p.goal)g.lineStyle(2,0xb3ffdb).strokeCircle(p.goal.x,p.goal.y,10)
+    const ship=(s,color)=>{
+      const local=([x,y])=>new Phaser.Math.Vector2(
+        s.x+x*Math.cos(s.angle)-y*Math.sin(s.angle),
+        s.y+x*Math.sin(s.angle)+y*Math.cos(s.angle),
+      )
+      const hull=[[-25,-12],[9,-12],[25,0],[9,12],[-25,12]].map(local)
+      const deck=[[-14,-6],[2,-6],[2,6],[-14,6]].map(local)
+      g.fillStyle(s===p?0xe9b872:0xce6b53,s===p&&p.invisibleHasta>state.time?.42:1).fillPoints(hull,true)
+      g.fillStyle(s===p?0x70452c:0x723528,s===p&&p.invisibleHasta>state.time?.42:1).fillPoints(deck,true)
+      g.fillStyle(0x11333b).fillRect(s.x-26,s.y-41,52,8)
+      g.fillStyle(color).fillRect(s.x-24,s.y-39,48*s.hp/100,4)
+      if(s.slow>state.time||s.shield>state.time||s.blind>state.time){
+        g.lineStyle(2,s.blind>state.time?0xcb8cff:0x8deaff).strokeCircle(s.x,s.y,32)
+      }
+    }
+    if(visible){if(p.auto)g.lineStyle(2,0xffca6a).strokeCircle(rival.x,rival.y,32);ship(rival,0xff6771)}
+    ship(p,0x82f9a5)
+    for(const b of state.shots)g.fillStyle(b.kind==='r'?0xc282ff:b.kind==='q'?0xff8d48:b.id===room.slot?0xffdf8a:0xff697a).fillCircle(b.x,b.y,b.radius)
+    for(const r of state.rays){
+      const charging=state.time<r.at
+      const n=charging?r.length:r.previous
+      const a=charging?r.start:advance(r.start,r.angle,Math.max(0,n-125)), b=advance(r.start,r.angle,n)
+      g.lineStyle(charging?28:16,r.id===room.slot?0x81e8ff:0xff7180,charging?.36:.85).lineBetween(a.x,a.y,b.x,b.y)
+      if(!charging)g.lineStyle(4,0xf6ffff).lineBetween(a.x,a.y,b.x,b.y)
+    }
+    let textosVisibles=0
+    const sonidosActuales=new Set()
+    for(const h of state.hits){
+      if(Math.hypot(h.x-p.x,h.y-p.y)>490)continue
+      const age=state.time-h.at
+      const firma=[h.id,h.at,h.kind,h.amount].join(':')
+      sonidosActuales.add(firma)
+      if(h.amount>0 && !this.sonidosVistos?.has(firma))sonar('impacto')
+      const color=h.kind==='r'?0xd29cff:h.kind==='e'?0x95efff:0xffdf98
+      if(h.amount>0){
+        const index=textosVisibles++
+        this.hitTexts[index]??=this.add.text(0,0,'',{
+          fontSize:'23px',fontStyle:'bold',stroke:'#10252c',strokeThickness:4,
+        }).setOrigin(.5)
+        const texto=this.hitTexts[index]
+        if(texto.text!=='−'+h.amount)texto.setText('−'+h.amount)
+        texto.setColor('#'+color.toString(16))
+          .setPosition(h.x,h.y-25-age*68).setAlpha(Math.max(0,1-age/.55)).setVisible(true)
+      }
+      g.fillStyle(color,Math.max(0,.55-age)).fillCircle(h.x,h.y,11+age*25)
+      g.lineStyle(3,h.kind==='r'?0xd29cff:0xffdf98,Math.max(0,1-age/.55)).strokeCircle(h.x,h.y,12+age*75)
+    }
+    this.sonidosVistos=sonidosActuales
+    for(let i=textosVisibles;i<this.hitTexts.length;i++)this.hitTexts[i].setVisible(false)
+    const m=this.mini.clear()
+    m.fillStyle(0x102e39,.95).fillRoundedRect(mini.x-4,mini.y-4,mini.width+8,mini.height+8,6)
+    const dot=(s,c,r)=>m.fillStyle(c).fillCircle(mini.x+s.x*mini.width/arena.width,mini.y+s.y*mini.height/arena.height,r)
+    for(const i of arena.islands)dot(i,0xd1ca89,Math.max(2,i.radio*.067))
+    dot(p,0x82f9a5,4)
+    if(visible)dot(rival,0xff697a,4)
+    el('score').textContent='Sala '+room.code+'  ·  Ronda '+state.round+'  ·  Tú '+state.score[room.slot]+' – '+state.score[1-room.slot]+' Rival'
+    const instructions='Clic derecho: navegar o atacar · Minimapa: navegar · Espacio: alcance'
+    el('hint').textContent=({waiting:'Comparte el código de la sala con tu amigo',round:state.winner===room.slot?'Ronda ganada':'Ronda perdida',finished:state.winner===room.slot?'Ganaste el duelo':'El rival ganó el duelo',disconnected:'Tu rival perdió la conexión. Recarga para crear otra sala.'})[state.status]??instructions
+    el('again').hidden=state.status!=='finished'
+    const oro=el('oro')
+    const textoOro=p.reparando?'◆ '+p.oro+' oro · Reparando casco':'◆ '+(p.oro??0)+' oro'
+    if(oro.textContent!==textoOro)oro.textContent=textoOro
+    oro.classList.toggle('repairing',Boolean(p.reparando))
+    for(const {key,button,timer,badge,full,title,keyboard} of buttons){
+      const hiddenFor=key==='invisibilidad'?Math.max(0,p.invisibleHasta-state.time):0
+      const combat=key==='invisibilidad'?Math.max(0,5-(state.time-(p.ultimoCombate??-Infinity))):0
+      const w=key==='w'
+      const cargas=Number.isInteger(p.wCargas)?p.wCargas:null
+      const remaining=w?Math.max(0,(p.wRecarga??0)-state.time):
+        Math.max(0,(p.cool[key]??0)-state.time-hiddenFor)
+      const blocked=state.status!=='playing'||(w?!cargas:remaining>0||hiddenFor>0||combat>0)
+      if(!keyboard)button.disabled=blocked
+      button.classList.toggle('spent',blocked)
+      button.classList.toggle('active',hiddenFor>0)
+      button.title=combat>0?title+' · En combate':title
+      button.style.setProperty('--fill',100*(1-Math.min(1,remaining/full))+'%')
+      timer.textContent=String(Math.ceil(hiddenFor||remaining||combat)||'')
+      if(w)badge.textContent='W · '+(cargas??'–')+'/2'
+      const lanzamiento=w?cargas:(p.cool[key]??0)
+      const anterior=button.dataset.cast?Number(button.dataset.cast):NaN
+      if(state.status==='playing' && (w?lanzamiento!==null&&lanzamiento<anterior:lanzamiento>anterior)){
+        sonar(key)
+        button.animate([{filter:'brightness(1.8)'},{filter:'brightness(1)'}],{duration:270})
+      }
+      button.dataset.cast=lanzamiento??''
+      const fingerprint=w?String(cargas):String(remaining>0)
+      if(button.dataset.previous!==undefined&&button.dataset.previous!==fingerprint){
+        button.animate([{transform:'scale(1.14)',filter:'brightness(1.65)'},{transform:'scale(1)',filter:'brightness(1)'}],{duration:280})
+      }
+      button.dataset.previous=fingerprint
     }
   }
-  g.shots=g.shots.filter(s=>{
-    if(g.status!=='playing')return false
-    const e=g.ships[1-s.id]
-    if(s.kind==='basic') {
-      if (invisible(e,g.time)) return false
-      s.angle=Math.atan2(e.y-s.y,e.x-s.x)
-    }
-    const len=Math.min(s.speed*dt,s.left), end=move(s,s.angle,len)
-    const land=coast(s,end,s.radius).t, impact=entry(s,end,e,24+s.radius)
-    if(impact<=1 && impact<land){hit(g,1-s.id,s.damage,s.kind);return false}
-    if(land<=1)return false
-    Object.assign(s,end)
-    s.left-=len
-    return s.left>0
-  })
-  g.rays=g.rays.filter(r=>{
-    if(g.status!=='playing')return false
-    if(g.time<r.at)return true
-    const length=Math.min(r.length,(g.time-r.at)*500/0.38)
-    const target=g.ships[1-r.id]
-    if(!r.hit && entry(move(r.start,r.angle,r.previous),move(r.start,r.angle,length),target,38)<=1) {
-      r.hit=true
-      hit(g,1-r.id,22,'e')
-    }
-    r.previous=length
-    return length<r.length
-  })
-  if (g.status==='playing') {
-    for (const [id,barco] of g.ships.entries()) reparar(g,barco,g.ships[1-id])
-  }
+}
+function iniciarJuego(){
+  new Phaser.Game({type:Phaser.AUTO,parent:'game',backgroundColor:'#071c28',scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH,width:1440,height:810},scene:Sea})
+
 }

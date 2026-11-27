@@ -15,7 +15,7 @@ const server = createServer(async (req,res) => {
     const url = new URL(req.url,'http://localhost')
     if (req.method === 'GET' && Object.hasOwn(files,url.pathname)) {
       const [body,type] = files[url.pathname]
-      return res.writeHead(200,{'Content-Type':type}).end(body)
+      return res.writeHead(200,{'Content-Type':type,'Cache-Control':url.pathname==='/phaser.js'?'no-cache':'no-store'}).end(body)
     }
     if (req.method === 'GET' && url.pathname === '/arena') return json(res,200,arena)
     if (req.method !== 'POST') return json(res,404,{error:'Ruta desconocida'})

@@ -16,11 +16,41 @@ async function enter(path,data){
     room=await api(path,data)
     el('lobby').hidden=true
     el('hud').hidden=false
-    poll()
+    receiveStates()
   }catch(e){el('error').textContent=e.message}finally{pending=false}
 }
 el('create').onclick=()=>enter('/create',{})
 el('join').onsubmit=e=>{e.preventDefault();enter('/join',{code:el('code').value.trim()})}
+async function receiveStates(){
+  try {
+    const response=await fetch('/stream',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(room),
+    })
+    if(!response.ok||!response.body)throw new Error('Transmisión no disponible')
+    const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
+    let buffer=''
+    try {
+      while(true){
+        const {value,done}=await reader.read()
+        if(done)break
+        buffer+=value
+        let end
+        while((end=buffer.indexOf('\n'))!==-1){
+          state=JSON.parse(buffer.slice(0,end))
+          buffer=buffer.slice(end+1)
+        }
+      }
+    } finally {
+      await reader.cancel().catch(()=>{})
+      reader.releaseLock()
+    }
+  } catch {
+    // El cliente puede seguir jugando si la ruta de streaming no responde.
+  }
+  poll()
+}
 async function poll(){
   try{state=await api('/state',room)}
   catch(e){el('hint').textContent=e.message}
@@ -82,9 +112,24 @@ class Sea extends Phaser.Scene {
     this.keys=this.input.keyboard.addKeys('Q,W,E,R,SPACE')
     for(const k of ['Q','W','E','R'])this.keys[k].on('down',(key,event)=>{if(!event.repeat)send(k.toLowerCase(),aim())})
   }
-  update(){
+  update(_time,delta){
     if(!state||!room)return
-    const p=state.ships[room.slot], rival=state.ships[1-room.slot], cam=this.cameras.main
+    const cam=this.cameras.main
+    const reset=!this.drawShips||this.drawRound!==state.round||this.drawTime>state.time
+    this.drawRound=state.round
+    this.drawTime=state.time
+    const ease=1-Math.exp(-Math.min(delta,50)/58)
+    if(reset)this.drawShips=state.ships.map(ship=>({...ship}))
+    else this.drawShips=this.drawShips.map((draw,id)=>{
+      const next=state.ships[id]
+      const angle=next.angle-draw.angle
+      return {...next,
+        x:draw.x+(next.x-draw.x)*ease,
+        y:draw.y+(next.y-draw.y)*ease,
+        angle:draw.angle+Math.atan2(Math.sin(angle),Math.cos(angle))*ease,
+      }
+    })
+    const [p,rival]=[this.drawShips[room.slot],this.drawShips[1-room.slot]]
     const dist=Math.hypot(p.x-rival.x,p.y-rival.y)
     const visible=dist<=490
     if(session!==state.round || (this.lastTime??0)>state.time){
@@ -101,7 +146,7 @@ class Sea extends Phaser.Scene {
     const g=this.world.clear()
     const now=this.time.now
     this.wake.clear()
-    for(const [id,boat] of state.ships.entries()){
+    for(const [id,boat] of this.drawShips.entries()){
       const trail=this.trails[id]
       const show=id===room.slot||visible
       if(!show){trail.length=0;continue}
@@ -148,21 +193,25 @@ class Sea extends Phaser.Scene {
       g.lineStyle(charging?28:16,r.id===room.slot?0x81e8ff:0xff7180,charging?.36:.85).lineBetween(a.x,a.y,b.x,b.y)
       if(!charging)g.lineStyle(4,0xf6ffff).lineBetween(a.x,a.y,b.x,b.y)
     }
-    this.hitTexts.forEach(text=>text.destroy())
-    this.hitTexts.length=0
+    let textosVisibles=0
     for(const h of state.hits){
       if(Math.hypot(h.x-p.x,h.y-p.y)>490)continue
       const age=state.time-h.at
       const color=h.kind==='r'?0xd29cff:h.kind==='e'?0x95efff:0xffdf98
       if(h.amount>0){
-        this.hitTexts.push(this.add.text(h.x,h.y-25-age*68,'−'+h.amount,{
-          fontSize:'23px',fontStyle:'bold',color:'#'+color.toString(16),
-          stroke:'#10252c',strokeThickness:4,
-        }).setOrigin(.5).setAlpha(Math.max(0,1-age/.55)))
+        const index=textosVisibles++
+        this.hitTexts[index]??=this.add.text(0,0,'',{
+          fontSize:'23px',fontStyle:'bold',stroke:'#10252c',strokeThickness:4,
+        }).setOrigin(.5)
+        const texto=this.hitTexts[index]
+        if(texto.text!=='−'+h.amount)texto.setText('−'+h.amount)
+        texto.setColor('#'+color.toString(16))
+          .setPosition(h.x,h.y-25-age*68).setAlpha(Math.max(0,1-age/.55)).setVisible(true)
       }
       g.fillStyle(color,Math.max(0,.55-age)).fillCircle(h.x,h.y,11+age*25)
       g.lineStyle(3,h.kind==='r'?0xd29cff:0xffdf98,Math.max(0,1-age/.55)).strokeCircle(h.x,h.y,12+age*75)
     }
+    for(let i=textosVisibles;i<this.hitTexts.length;i++)this.hitTexts[i].setVisible(false)
     const m=this.mini.clear()
     m.fillStyle(0x102e39,.95).fillRoundedRect(1222,20,198,124,6)
     const dot=(s,c,r)=>m.fillStyle(c).fillCircle(1226+s.x*190/arena.width,24+s.y*116/arena.height,r)
@@ -185,7 +234,8 @@ class Sea extends Phaser.Scene {
         button.animate([{transform:'scale(1.14)',filter:'brightness(1.65)'},{transform:'scale(1)',filter:'brightness(1)'}],{duration:280})
       }
       button.dataset.cooling=String(cooling)
-      button.textContent=label+(left?' · '+left+' s':'')
+      const title=label+(left?' · '+left+' s':'')
+      if(button.textContent!==title)button.textContent=title
     }
   }
 }

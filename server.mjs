@@ -30,7 +30,7 @@ const server = createServer(async (req,res) => {
     if (url.pathname === '/create') {
       if (rooms.size >= 100) return json(res,503,{error:'Servidor lleno'})
       do { code = randomBytes(3).toString('hex').toUpperCase() } while (rooms.has(code))
-      rooms.set(code,{tokens:[], seen:[], duel:newDuel(), created:now})
+      rooms.set(code,{tokens:[], seen:[], streams:new Map(), duel:newDuel(), created:now})
     }
     const room = rooms.get(code)
     if (!room) return json(res,404,{error:'La sala no existe o caducó'})
@@ -45,6 +45,21 @@ const server = createServer(async (req,res) => {
     }
     const slot = room.tokens.indexOf(data.token)
     if (slot === -1) return json(res,403,{error:'Acceso inválido'})
+    if (url.pathname === '/stream') {
+      room.seen[slot] = now
+      room.streams.get(slot)?.end()
+      res.writeHead(200, {
+        'Content-Type':'application/x-ndjson; charset=utf-8',
+        'Cache-Control':'no-cache, no-transform',
+        'X-Accel-Buffering':'no',
+      })
+      room.streams.set(slot,res)
+      res.on('close', () => {
+        if (room.streams.get(slot) === res) room.streams.delete(slot)
+      })
+      res.write(JSON.stringify(room.duel)+'\n')
+      return
+    }
     if (url.pathname !== '/state' && url.pathname !== '/input') return json(res,404,{error:'Ruta desconocida'})
     room.seen[slot] = now
     if (url.pathname === '/input') command(room.duel,slot,data)
@@ -56,9 +71,24 @@ const server = createServer(async (req,res) => {
 setInterval(() => {
   const now = Date.now()
   for (const [code,room] of rooms) {
-    if (now - Math.max(...room.seen,room.created) > 120000) rooms.delete(code)
-    else if (room.tokens.length === 2 && room.seen.some(last => now-last > 20000)) room.duel.status = 'disconnected'
+    for (const [slot,res] of room.streams) {
+      if (!res.destroyed && !res.writableEnded && !res.writableNeedDrain) room.seen[slot] = now
+    }
+    if (now - Math.max(...room.seen,room.created) > 120000) {
+      for (const res of room.streams.values()) res.end()
+      rooms.delete(code)
+      continue
+    }
+    if (room.tokens.length === 2 && room.seen.some(last => now-last > 20000)) room.duel.status = 'disconnected'
     else tick(room.duel,0.04)
+
+    if (room.streams.size) {
+      const snapshot = JSON.stringify(room.duel)+'\n'
+      for (const res of room.streams.values()) {
+        if (!res.destroyed && !res.writableEnded && !res.writableNeedDrain) res.write(snapshot)
+      }
+    }
   }
 },40).unref()
 server.listen(Number(process.env.PORT || 3000),'0.0.0.0',() => console.log('Piratas en Ruinas · puerto '+server.address().port))
+  

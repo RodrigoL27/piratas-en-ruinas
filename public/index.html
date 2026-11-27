@@ -1,212 +1,32 @@
 <!doctype html>
-<html lang="es">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Piratas en Ruinas</title>
-
-  <style>
-    * { box-sizing: border-box; }
-
-    body {
-      margin: 0;
-      background: #071c28;
-      color: #f8e8c5;
-      font: 16px system-ui, sans-serif;
-    }
-
-    #game {
-      position: fixed;
-      inset: 0;
-    }
-
-    #game canvas { display: block; }
-
-    #lobby {
-      position: fixed;
-      inset: 0;
-      display: grid;
-      place-items: center;
-      background: radial-gradient(ellipse at 50% 25%, #195365, #081d29 67%);
-      z-index: 2;
-    }
-
-    #lobby[hidden],
-    #hud[hidden],
-    #again[hidden] {
-      display: none;
-    }
-
-    #lobby section {
-      width: min(90vw, 540px);
-      padding: 38px;
-      background: #102f3b;
-      border: 1px solid #678788;
-      box-shadow: 0 24px 80px #04131b;
-    }
-
-    h1 {
-      margin: 0 0 18px;
-      font: 48px Georgia, serif;
-    }
-
-    p { line-height: 1.55; }
-
-    input,
-    button {
-      padding: 10px;
-      border: 1px solid #577d84;
-      border-radius: 4px;
-      font: inherit;
-    }
-
-    input {
-      width: 8em;
-      background: #071c28;
-      color: white;
-      text-transform: uppercase;
-    }
-
-    button {
-      background: #efcf94;
-      color: #142832;
-      cursor: pointer;
-      font-weight: 700;
-    }
-
-    button:disabled {
-      opacity: .55;
-      cursor: default;
-    }
-
-    #error {
-      min-height: 1.5em;
-      color: #ffaaa3;
-    }
-
-    #hud {
-      position: fixed;
-      inset: 0;
-      z-index: 1;
-      pointer-events: none;
-      text-align: center;
-    }
-
-    #score,
-    #hint {
-      display: table;
-      max-width: calc(100% - 24px);
-      margin: 12px auto;
-      padding: 8px 14px;
-      border-radius: 5px;
-      background: #0a2b37e8;
-    }
-
-    #again { pointer-events: auto; }
-
-    #buffs {
-      position: absolute;
-      right: 0;
-      bottom: 5%;
-      left: 0;
-      display: flex;
-      justify-content: center;
-      gap: 6px;
-    }
-
-    #buffs button {
-      --tint: #9fcced;
-      position: relative;
-      display: grid;
-      place-items: center;
-      width: 44px;
-      height: 44px;
-      padding: 0;
-      border: 1px solid var(--tint);
-      border-radius: 7px;
-      color: var(--tint);
-      background: linear-gradient(
-        to top,
-        #31595a 0 var(--fill, 100%),
-        #102b37 var(--fill, 100%) 100%
-      );
-      box-shadow: inset 0 0 0 2px #071c285c;
-      pointer-events: auto;
-    }
-
-    #buffs button:hover:not(:disabled) {
-      background-color: #284e59;
-      box-shadow: 0 0 9px var(--tint);
-    }
-
-    #buffs button:focus-visible {
-      outline: 2px solid #f8e8c5;
-      outline-offset: 3px;
-    }
-
-    #buffs button:disabled { opacity: .65; }
-
-    #buffs button.active {
-      opacity: 1;
-      box-shadow: 0 0 12px var(--tint);
-    }
-
-    #buffs button span {
-      font-size: 23px;
-      line-height: 1;
-    }
-
-    #buffs button small {
-      position: absolute;
-      right: 3px;
-      bottom: 2px;
-      color: #fff;
-      font: bold 11px system-ui, sans-serif;
-      text-shadow: 0 1px 3px #000, 0 0 3px #000;
-    }
-
-    #buffs [data-mejora="armadura"] { --tint: #9fcced; }
-    #buffs [data-mejora="cura"] { --tint: #8ee9ab; }
-    #buffs [data-mejora="rapidez"] { --tint: #ffd47d; }
-    #buffs [data-mejora="hielo"] { --tint: #adf2ff; }
-    #buffs [data-mejora="invisibilidad"] { --tint: #d0b8ff; }
-  </style>
-</head>
-
-<body>
-  <div id="game"></div>
-
-  <div id="hud" hidden>
-    <div id="score"></div>
-    <div id="hint"></div>
-    <button id="again" type="button" hidden>Jugar otra vez</button>
-    <div id="buffs"></div>
-  </div>
-
-  <div id="lobby">
-    <section>
-      <h1>Piratas en Ruinas</h1>
-      <p>La marea dejó al descubierto el puerto hundido. Tú y otro capitán buscan el mismo botín para pagar sus deudas.</p>
-      <button id="create" type="button">Crear sala</button>
-
-      <form id="join">
-        <p>
-          <input
-            id="code"
-            maxlength="6"
-            required
-            aria-label="Código de sala"
-            placeholder="Código"
-          >
-          <button type="submit">Unirse</button>
-        </p>
-      </form>
-
-      <div id="error" role="status"></div>
-    </section>
-  </div>
-
-  <script src="/phaser.js"></script>
-  <script type="module" src="/client.js"></script>
-</body>
-</html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Piratas en Ruinas</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#071c28;color:#f8e8c5;font:16px system-ui}#game{position:fixed;inset:0}#game canvas{display:block}
+#lobby{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 25%,#195365,#081d29 67%);z-index:2}
+#lobby[hidden],#hud[hidden]{display:none}section{width:min(90vw,540px);padding:38px;background:#102f3b;border:1px solid #678788;box-shadow:0 24px 80px #04131b}h1{font:48px Georgia;margin:0 0 18px}p{line-height:1.55}input,button{font:inherit;padding:10px;border-radius:4px;border:1px solid #577d84}input{width:8em;background:#071c28;color:white;text-transform:uppercase}button{background:#efcf94;color:#142832;cursor:pointer;font-weight:700}button:disabled{opacity:.55;cursor:default}#error{color:#ffaaa3;min-height:1.5em}#hud{position:fixed;inset:0;pointer-events:none;z-index:1;text-align:center}#score,#hint{background:#0a2b37e8;padding:8px 14px;display:table;margin:12px auto;border-radius:5px}#ability-tray{position:absolute;bottom:5%;left:0;right:0;display:grid;justify-items:center;gap:19px}#buffs button,#again{pointer-events:auto;margin:2px}#again[hidden]{display:none}
+#skills,#buffs{display:flex;justify-content:center;align-items:center;gap:6px}
+#ability-tray .ability{position:relative;display:grid;place-items:center;width:44px;height:44px;min-width:0;margin:0;padding:0;border:1px solid var(--accent,#82c9be);border-radius:6px;color:var(--accent,#d5ffdf);background:linear-gradient(to top,color-mix(in srgb,var(--accent,#82c9be) 40%,#102b37) 0 var(--fill,100%),#183943 var(--fill,100%) 100%);font-weight:700;pointer-events:auto}
+.ability span{font-size:21px;line-height:1}
+.ability b,.ability small,.ability em{position:absolute;font:700 10px system-ui;color:#fff;text-shadow:0 1px 3px #000}
+.ability b{top:1px;left:3px}.ability small{bottom:2px;right:3px}
+.ability em{top:100%;left:50%;transform:translateX(-50%);margin-top:3px;white-space:nowrap}
+.ability em:empty{display:none}
+#ability-tray .spent{opacity:.65}
+#ability-tray .active{box-shadow:0 0 13px #c3a1ff;opacity:1}
+.ability[data-key=w]{--accent:#a0f6e8}
+.ability[data-key=e],.ability[data-key=hielo]{--accent:#94dcff}
+.ability[data-key=r],.ability[data-key=invisibilidad]{--accent:#d5b1ff}
+.ability[data-key=q],.ability[data-key=rapidez]{--accent:#ffda94}
+.ability[data-key=armadura]{--accent:#9fbbff}
+.ability[data-key=cura]{--accent:#73e899}
+.ability[data-key=hielo]{--accent:#a9f5ff}
+.ability[data-key=q]{--accent:#ffab75}
+.ability[data-key=e]{--accent:#79cdff}
+.ability[data-key=r]{--accent:#ec9ddd}
+#oro{padding:4px 9px;border-radius:4px;background:#0a2b37e8;color:#f3ce77;font-size:12px}
+#oro.repairing{color:#8ff4ab}
+</style>
+<div id="game"></div>
+<div id="hud" hidden><div id="score"></div><div id="hint"></div><button id="again" hidden>Jugar otra vez</button><div id="ability-tray"><div id="oro"></div><div id="skills" aria-label="Habilidades"></div><div id="buffs" aria-label="Mejoras"></div></div></div>
+<div id="lobby"><section><h1>Piratas en Ruinas</h1><p>La marea dejó al descubierto el puerto hundido. Tú y otro capitán buscan el mismo botín para pagar sus deudas.</p><button id="create">Crear sala</button><form id="join"><p><input id="code" maxlength="6" required aria-label="Código de sala" placeholder="Código"> <button>Unirse</button></p></form><div id="error" role="status"></div></section></div>
+<script src="/phaser.js"></script><script type="module" src="/client.js"></script>

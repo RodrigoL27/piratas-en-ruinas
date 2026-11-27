@@ -65,9 +65,12 @@ export function command(g,id,input) {
   const p=g.ships[id], enemy=g.ships[1-id], action=input.action
   const point={x:input.x,y:input.y}
   const aimed=Number.isFinite(point.x)&&Number.isFinite(point.y)&&Math.abs(point.x)<10000&&Math.abs(point.y)<10000
-  if (action==='navigate' && aimed) {
-    if (distance(point,enemy)<=28 && distance(p,enemy)<=490) p.auto=true
-    else p.goal=bounded(point)
+  if ((action==='navigate' || action==='navigateMap') && aimed) {
+    if (action==='navigate' && distance(point,enemy)<=28 && distance(p,enemy)<=490) {
+      p.auto=true
+    } else {
+      p.goal=bounded(point)
+    }
     return
   }
   if (!Object.hasOwn(ready,action) || (p.cool[action]??0)>g.time) return

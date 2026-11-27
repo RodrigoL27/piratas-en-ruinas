@@ -31,7 +31,35 @@ const sonidos={
   reparar:[[820,.14,.115,'bandpass'],[240,.21,.085,'lowpass']],
 }
 
+const muestrasNavales={
+  q:['cannon_fire_1',.40,1], w:['cannon_miss_1',.30,1.35],
+  e:['cannon_fire_1',.29,.72], impacto:['cannon_hit_ship_short',.34,1.15],
+  reparar:['ship_ram_ship_shortened',.22,1.25],
+}
+const grabaciones=new Map()
+for(const [archivo] of Object.values(muestrasNavales)){
+  if(grabaciones.has(archivo))continue
+  const elementos=Array.from({length:3},()=>{
+    const a=new Audio('/sfx/'+archivo+'.ogg')
+    a.preload='auto'
+    return a
+  })
+  grabaciones.set(archivo,elementos)
+}
+
 function sonar(tipo){
+  const muestra=muestrasNavales[tipo]
+  if(muestra){
+    const [archivo,volumen,ritmo]=muestra
+    const a=grabaciones.get(archivo).find(s=>s.paused||s.ended)
+    if(a){
+      a.currentTime=0
+      a.volume=volumen
+      a.playbackRate=ritmo
+      void a.play().catch(()=>{})
+    }
+    return
+  }
   if(audio?.state!=='running'||!sonidos[tipo])return
   if(!ruido){
     ruido=audio.createBuffer(1,audio.sampleRate,audio.sampleRate)
@@ -236,8 +264,12 @@ class Sea extends Phaser.Scene {
     const cam=this.cameras.main
     cam.setBounds(0,0,arena.width,arena.height)
     this.input.mouse.disableContextMenu()
-    const aim=()=>cam.getWorldPoint(this.input.activePointer.x,this.input.activePointer.y)
-    this.input.on('pointerdown',p=>{
+    const canvas=this.game.canvas
+    const captura=el('capture-mouse')
+    const cursor=el('game-cursor')
+    const estaCapturado=()=>document.pointerLockElement===canvas
+    const aim=(p=this.punteroVirtual??this.input.activePointer)=>cam.getWorldPoint(p.x,p.y)
+    const clickJuego=p=>{
       if(p.button!==0 && p.button!==2)return
       const {x,y,width,height}=mini
       if(p.x>=x-4 && p.x<=x+width+4 && p.y>=y-4 && p.y<=y+height+4){
@@ -247,14 +279,61 @@ class Sea extends Phaser.Scene {
         })
         return
       }
+      if(p.button===2)send('navigate',aim(p))
+    }
+    this.input.on('pointerdown',p=>{if(!estaCapturado())clickJuego(p)})
 
-      if(p.button===2)send('navigate',aim())
+    const posicionCursor=()=>{
+      const rect=canvas.getBoundingClientRect()
+      return {
+        x:rect.left+this.punteroVirtual.x*rect.width/cam.width,
+        y:rect.top+this.punteroVirtual.y*rect.height/cam.height,
+      }
+    }
+    captura.addEventListener('click',async()=>{
+      if(estaCapturado()){document.exitPointerLock();return}
+      try{await canvas.requestPointerLock()}
+      catch{captura.textContent='Captura no disponible'}
+    })
+    document.addEventListener('pointerlockchange',()=>{
+      const activo=estaCapturado()
+      captura.textContent=activo?'Soltar mouse (Esc)':'Capturar mouse'
+      captura.setAttribute('aria-pressed',String(activo))
+      cursor.hidden=!activo
+      this.punteroVirtual=activo?{x:cam.width/2,y:cam.height/2}:null
+      this.ratonCamara=this.punteroVirtual
+      if(activo){
+        const p=posicionCursor()
+        cursor.style.left=p.x+'px'
+        cursor.style.top=p.y+'px'
+      }
+    })
+    document.addEventListener('mousemove',event=>{
+      if(!estaCapturado()||!this.punteroVirtual)return
+      const rect=canvas.getBoundingClientRect()
+      if(!rect.width||!rect.height)return
+      this.punteroVirtual.x=Phaser.Math.Clamp(
+        this.punteroVirtual.x+event.movementX*cam.width/rect.width,0,cam.width-1,
+      )
+      this.punteroVirtual.y=Phaser.Math.Clamp(
+        this.punteroVirtual.y+event.movementY*cam.height/rect.height,0,cam.height-1,
+      )
+      const p=posicionCursor()
+      cursor.style.left=p.x+'px'
+      cursor.style.top=p.y+'px'
+    })
+    canvas.addEventListener('mousedown',event=>{
+      if(!estaCapturado()||!this.punteroVirtual)return
+      event.preventDefault()
+      const p=posicionCursor()
+      const boton=document.elementFromPoint(p.x,p.y)?.closest('#hud button')
+      if(boton&&event.button===0){boton.click();return}
+      clickJuego({...this.punteroVirtual,button:event.button})
     })
     this.keys=this.input.keyboard.addKeys('Q,W,E,R,SPACE,SHIFT')
     this.camaraFija=true
-    const canvas=this.game.canvas
     canvas.addEventListener('pointermove',event=>{
-      if(event.pointerType!=='mouse')return
+      if(event.pointerType!=='mouse'||estaCapturado())return
       const rect=canvas.getBoundingClientRect()
       if(!rect.width||!rect.height)return
       this.ratonCamara={
@@ -262,7 +341,7 @@ class Sea extends Phaser.Scene {
         y:(event.clientY-rect.top)*cam.height/rect.height,
       }
     })
-    canvas.addEventListener('pointerleave',()=>{this.ratonCamara=null})
+    canvas.addEventListener('pointerleave',()=>{if(!estaCapturado())this.ratonCamara=null})
     window.addEventListener('blur',()=>{this.ratonCamara=null})
     this.keys.SHIFT.on('down',(_key,event)=>{
       if(event?.repeat)return
@@ -311,10 +390,10 @@ class Sea extends Phaser.Scene {
       const seguimiento=1-Math.exp(-Math.min(delta,50)/24)
       cameraPoint.x+=(p.x-cameraPoint.x)*seguimiento
       cameraPoint.y+=(p.y-cameraPoint.y)*seguimiento
-    }else if(this.ratonCamara){
+    }else if(this.punteroVirtual||this.ratonCamara){
       const paso=Math.min(delta,50)*1.45
-      const x=direccionBorde(this.ratonCamara.x,cam.width)
-      const y=direccionBorde(this.ratonCamara.y,cam.height)
+      const x=direccionBorde((this.punteroVirtual??this.ratonCamara).x,cam.width)
+      const y=direccionBorde((this.punteroVirtual??this.ratonCamara).y,cam.height)
       cameraPoint.x=Phaser.Math.Clamp(cameraPoint.x+paso*x,cam.width/2,arena.width-cam.width/2)
       cameraPoint.y=Phaser.Math.Clamp(cameraPoint.y+paso*y,cam.height/2,arena.height-cam.height/2)
     }
@@ -353,6 +432,17 @@ class Sea extends Phaser.Scene {
       const deck=[[-14,-6],[2,-6],[2,6],[-14,6]].map(local)
       g.fillStyle(s===p?0xe9b872:0xce6b53,s===p&&p.invisibleHasta>state.time?.42:1).fillPoints(hull,true)
       g.fillStyle(s===p?0x70452c:0x723528,s===p&&p.invisibleHasta>state.time?.42:1).fillPoints(deck,true)
+      if(s.hp>0&&s.hp<=30){
+        const foco=local([-10,0])
+        const opacidad=s===p&&p.invisibleHasta>state.time?.22:1
+        for(let i=0;i<7;i++){
+          const fase=(now/720+i/7)%1
+          const deriva=Math.sin(i*2.4+now/250)*5
+          const color=fase>.48?0x26323b:fase>.22?0xff762c:0xffca54
+          g.fillStyle(color,(1-fase)*.72*opacidad)
+            .fillCircle(foco.x+deriva+fase*12,foco.y-fase*34,3+fase*6)
+        }
+      }
       g.fillStyle(0x11333b).fillRect(s.x-26,s.y-41,52,8)
       g.fillStyle(color).fillRect(s.x-24,s.y-39,48*s.hp/100,4)
       if(s.slow>state.time||s.shield>state.time||s.blind>state.time){

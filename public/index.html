@@ -29,8 +29,10 @@
 #repair-row{display:flex;align-items:center;gap:6px}
 #repair-row .repair-action{pointer-events:auto;padding:3px 7px;font-size:12px;color:#f6d887;background:#153b43;border:1px solid #88744b}
 #repair-row .repair-action.active{color:#a8ffc3;border-color:#6aac85}
+#capture-mouse{position:absolute;top:12px;left:12px;pointer-events:auto;background:#102f3b;color:#d8f5ea;padding:5px 8px;font-size:12px}
+#game-cursor{position:fixed;z-index:4;pointer-events:none;width:13px;height:13px;border:2px solid #f4eacb;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 2px #10232c;background:#123a4566}
 </style>
-<div id="game"></div>
-<div id="hud" hidden><div id="score"></div><div id="hint"></div><button id="again" hidden>Jugar otra vez</button><div id="ability-tray"><div id="repair-row"><div id="oro"></div></div><div id="skills" aria-label="Habilidades"></div><div id="buffs" aria-label="Mejoras"></div></div></div>
+<div id="game"></div><div id="game-cursor" hidden aria-hidden="true"></div>
+<div id="hud" hidden><button id="capture-mouse" type="button" aria-pressed="false">Capturar mouse</button><div id="score"></div><div id="hint"></div><button id="again" hidden>Jugar otra vez</button><div id="ability-tray"><div id="repair-row"><div id="oro"></div></div><div id="skills" aria-label="Habilidades"></div><div id="buffs" aria-label="Mejoras"></div></div></div>
 <div id="lobby"><section><h1>Piratas en Ruinas</h1><p>La marea dejó al descubierto el puerto hundido. Tú y otro capitán buscan el mismo botín para pagar sus deudas.</p><button id="create">Crear sala</button><form id="join"><p><input id="code" maxlength="6" required aria-label="Código de sala" placeholder="Código"> <button>Unirse</button></p></form><div id="error" role="status"></div></section></div>
-<script src="/phaser.js"></script><script type="module" src="/client.js?v=camera-repair-2"></script>
+<script src="/phaser.js"></script><script type="module" src="/client.js?v=mouse-fire-1"></script>

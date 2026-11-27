@@ -1,5 +1,6 @@
 const el = id => document.getElementById(id)
 const arena = await fetch('/arena').then(r=>r.json())
+const mini={x:1226,y:24,width:190,height:116}
 const advance=(p,a,n)=>({x:p.x+Math.cos(a)*n,y:p.y+Math.sin(a)*n})
 let room, state, cameraPoint, session, pending=false
 async function api(path,data){
@@ -108,7 +109,19 @@ class Sea extends Phaser.Scene {
     cam.setBounds(0,0,arena.width,arena.height)
     this.input.mouse.disableContextMenu()
     const aim=()=>cam.getWorldPoint(this.input.activePointer.x,this.input.activePointer.y)
-    this.input.on('pointerdown',p=>{if(p.button===2)send('navigate',aim())})
+    this.input.on('pointerdown',p=>{
+      if(p.button!==0 && p.button!==2)return
+      const {x,y,width,height}=mini
+      if(p.x>=x-4 && p.x<=x+width+4 && p.y>=y-4 && p.y<=y+height+4){
+        send('navigateMap',{
+          x:Phaser.Math.Clamp((p.x-x)/width,0,1)*arena.width,
+          y:Phaser.Math.Clamp((p.y-y)/height,0,1)*arena.height,
+        })
+        return
+      }
+
+      if(p.button===2)send('navigate',aim())
+    })
     this.keys=this.input.keyboard.addKeys('Q,W,E,R,SPACE')
     for(const k of ['Q','W','E','R'])this.keys[k].on('down',(key,event)=>{if(!event.repeat)send(k.toLowerCase(),aim())})
   }
@@ -213,14 +226,14 @@ class Sea extends Phaser.Scene {
     }
     for(let i=textosVisibles;i<this.hitTexts.length;i++)this.hitTexts[i].setVisible(false)
     const m=this.mini.clear()
-    m.fillStyle(0x102e39,.95).fillRoundedRect(1222,20,198,124,6)
-    const dot=(s,c,r)=>m.fillStyle(c).fillCircle(1226+s.x*190/arena.width,24+s.y*116/arena.height,r)
+    m.fillStyle(0x102e39,.95).fillRoundedRect(mini.x-4,mini.y-4,mini.width+8,mini.height+8,6)
+    const dot=(s,c,r)=>m.fillStyle(c).fillCircle(mini.x+s.x*mini.width/arena.width,mini.y+s.y*mini.height/arena.height,r)
     for(const i of arena.islands)dot(i,0xd1ca89,Math.max(2,i.radio*.067))
     dot(p,0x82f9a5,4)
     if(visible)dot(rival,0xff697a,4)
     el('score').textContent='Sala '+room.code+'  ·  Ronda '+state.round+'  ·  Tú '+state.score[room.slot]+' – '+state.score[1-room.slot]+' Rival'
     const cooldown=k=>Math.max(0,Math.ceil((p.cool[k]??0)-state.time))
-    const instructions='Clic derecho: navegar o atacar · Espacio: alcance · '+['q','w','e','r'].map(k=>k.toUpperCase()+' '+(cooldown(k)||'✓')).join(' · ')
+    const instructions='Clic derecho: navegar o atacar · Minimapa: navegar · Espacio: alcance · '+['q','w','e','r'].map(k=>k.toUpperCase()+' '+(cooldown(k)||'✓')).join(' · ')
     el('hint').textContent=({waiting:'Comparte el código de la sala con tu amigo',round:state.winner===room.slot?'Ronda ganada':'Ronda perdida',finished:state.winner===room.slot?'Ganaste el duelo':'El rival ganó el duelo',disconnected:'Tu rival perdió la conexión. Recarga para crear otra sala.'})[state.status]??instructions
     el('again').hidden=state.status!=='finished'
     for(const [k,{button,label}] of Object.entries(buttons)){

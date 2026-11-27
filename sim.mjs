@@ -1,0 +1,173 @@
+export const arena = { width: 2800, height: 1700, islands: [
+  { x: 1000, y: 565, radio: 132 },
+  { x: 1820, y: 1150, radio: 155 },
+  { x: 530, y: 440, radio: 25 },
+  { x: 1390, y: 1090, radio: 32 },
+  { x: 2280, y: 650, radio: 29 },
+  { x: 620, y: 1130, radio: 31 },
+  { x: 1080, y: 970, radio: 26 },
+  { x: 1810, y: 470, radio: 33 },
+  { x: 2380, y: 1280, radio: 36 },
+] }
+const clamp = (n,min,max) => Math.max(min,Math.min(max,n))
+const range = 340
+const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y)
+const move = (p,angle,len) => ({x:p.x+Math.cos(angle)*len,y:p.y+Math.sin(angle)*len})
+const bounded = p => ({x:clamp(p.x,28,arena.width-28),y:clamp(p.y,28,arena.height-28)})
+const ready = {q:5,w:5,e:6,r:14,cura:10,armadura:15,rapidez:14,hielo:12}
+
+function entry(a,b,p,r) {
+  const dx=b.x-a.x, dy=b.y-a.y, x=a.x-p.x, y=a.y-p.y
+  const c=x*x+y*y-r*r, dot=x*dx+y*dy, n=dx*dx+dy*dy
+  if (c<=0) return 0
+  const disc=dot*dot-n*c
+  if (!n || dot>=0 || disc<0) return Infinity
+  const t=(-dot-Math.sqrt(disc))/n
+  return t<=1 ? t : Infinity
+}
+const mix=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t})
+function coast(a,b,r) {
+  let t=Infinity, island
+  for (const i of arena.islands) {
+    const next=entry(a,b,i,i.radio+r)
+    if (next<t) { t=next; island=i }
+  }
+  return {t,island}
+}
+function sail(a,b,slide=true) {
+  b=bounded(b)
+  const {t,island}=coast(a,b,24)
+  if (!island) return b
+  const p=mix(a,b,Math.max(0,t-0.25/Math.max(1,distance(a,b))))
+  if (!slide) return p
+  const angle=Math.atan2(p.y-island.y,p.x-island.x)+Math.PI/2
+  const along=(b.x-p.x)*Math.cos(angle)+(b.y-p.y)*Math.sin(angle)
+  return sail(p,move(p,angle,along),false)
+}
+function ships() {
+  return [[160,160,0],[2640,1540,Math.PI]].map(([x,y,angle])=>({
+    x,y,angle,hp:100,speed:0,goal:null,auto:false,cool:{},next:0,
+    shield:0,rapid:0,slow:0,blind:0,dash:null,
+  }))
+}
+export const newDuel=()=>({ships:ships(),score:[0,0],round:1,status:'waiting',time:0,shots:[],rays:[],hits:[],winner:null})
+function shoot(g,id,kind,angle) {
+  const [speed,left,damage,radius]=({basic:[420,340,10,4],q:[540,420,16,7],r:[560,440,0,8]})[kind]
+  const {x,y}=g.ships[id]
+  g.shots.push({x,y,id,kind,angle,speed,left,damage,radius})
+}
+export function command(g,id,input) {
+  if (g.status==='finished' && input.action==='rematch') {
+    Object.assign(g,newDuel(),{status:'playing'})
+    return
+  }
+  if (g.status!=='playing') return
+  const p=g.ships[id], enemy=g.ships[1-id], action=input.action
+  const point={x:input.x,y:input.y}
+  const aimed=Number.isFinite(point.x)&&Number.isFinite(point.y)&&Math.abs(point.x)<10000&&Math.abs(point.y)<10000
+  if (action==='navigate' && aimed) {
+    if (distance(point,enemy)<=28 && distance(p,enemy)<=490) p.auto=true
+    else p.goal=bounded(point)
+    return
+  }
+  if (!Object.hasOwn(ready,action) || (p.cool[action]??0)>g.time) return
+  if (['q','w','e','r'].includes(action) && (!aimed || distance(p,point)<1)) return
+  const angle=Math.atan2(point.y-p.y,point.x-p.x)
+  switch(action) {
+    case 'q': case 'r': shoot(g,id,action,angle); break
+    case 'w': {
+      const end=sail(p,move(p,angle,110),false)
+      if (distance(p,end)<1) return
+      p.dash={start:{x:p.x,y:p.y},end,at:g.time}
+      p.goal=null
+      p.speed=0
+      break
+    }
+    case 'e': {
+      const start={x:p.x,y:p.y}, end=move(start,angle,500)
+      const length=500*Math.min(1,coast(start,end,14).t)
+      if (length<1) return
+      g.rays.push({start,angle,length,id,at:g.time+0.5,previous:0,hit:false})
+      break
+    }
+    case 'cura': if(p.hp===100)return; p.hp=Math.min(100,p.hp+12); break
+    case 'armadura': p.shield=g.time+3; break
+    case 'rapidez': p.rapid=g.time+4;p.next=Math.min(p.next,g.time+0.65);break
+    case 'hielo':
+      if(!p.auto || distance(p,enemy)>range || coast(p,enemy,0).island) return
+      enemy.slow=g.time+2.5
+      break
+  }
+  p.cool[action]=g.time+ready[action]
+}
+function hit(g,id,amount,kind) {
+  const p=g.ships[id]
+  if(kind==='r') p.blind=g.time+2.5
+  if(p.shield>g.time) amount=Math.round(amount*0.65)
+  p.hp=Math.max(0,p.hp-amount)
+  g.hits.push({ x:p.x,y:p.y,amount,kind,at:g.time })
+  if(p.hp>0) return
+  g.score[1-id]++
+  g.winner=1-id
+  g.status=g.score[1-id]===2?'finished':'round'
+  g.resume=g.time+1.7
+}
+export function tick(g,dt) {
+  if(!['playing','round'].includes(g.status)) return
+  g.time+=dt
+  if(g.status==='round') {
+    if(g.time>=g.resume) Object.assign(g,{ships:ships(),shots:[],rays:[],hits:[],round:g.round+1,status:'playing',winner:null})
+    return
+  }
+  g.hits=g.hits.filter(h=>g.time-h.at<0.55)
+  for(const [id,p] of g.ships.entries()) {
+    if (p.dash) {
+      const t=clamp((g.time-p.dash.at)/0.14,0,1)
+      Object.assign(p,mix(p.dash.start,p.dash.end,1-(1-t)**2))
+      if(t===1)p.dash=null
+    } else {
+      let target=0
+      if(p.goal) {
+        const d=distance(p,p.goal)
+        if(d<=8){p.goal=null;p.speed=0}
+        else {
+          const angle=Math.atan2(p.goal.y-p.y,p.goal.x-p.x)
+          const diff=Math.atan2(Math.sin(angle-p.angle),Math.cos(angle-p.angle))
+          p.angle+=clamp(diff,-7*dt,7*dt)
+          target=Math.min(210,d*4)*Math.max(0,Math.cos(diff))
+        }
+      }
+      p.speed+=clamp(target-p.speed,-360*dt,240*dt)
+      Object.assign(p,sail(p,move(p,p.angle,p.speed*dt*(p.slow>g.time?0.65:1))))
+    }
+    const e=g.ships[1-id]
+    if (p.auto && distance(p,e)<=range && p.next<=g.time && p.blind<=g.time) {
+      shoot(g,id,'basic',Math.atan2(e.y-p.y,e.x-p.x))
+      p.next=g.time+(p.rapid>g.time?0.65:1)
+    }
+  }
+  g.shots=g.shots.filter(s=>{
+    if(g.status!=='playing')return false
+    const e=g.ships[1-s.id]
+    if(s.kind==='basic')s.angle=Math.atan2(e.y-s.y,e.x-s.x)
+    const len=Math.min(s.speed*dt,s.left), end=move(s,s.angle,len)
+    const land=coast(s,end,s.radius).t, impact=entry(s,end,e,24+s.radius)
+    if(impact<=1 && impact<land){hit(g,1-s.id,s.damage,s.kind);return false}
+    if(land<=1)return false
+    Object.assign(s,end)
+    s.left-=len
+    return s.left>0
+  })
+  g.rays=g.rays.filter(r=>{
+    if(g.status!=='playing')return false
+    if(g.time<r.at)return true
+    const length=Math.min(r.length,(g.time-r.at)*500/0.38)
+    const target=g.ships[1-r.id]
+    if(!r.hit && entry(move(r.start,r.angle,r.previous),move(r.start,r.angle,length),target,38)<=1) {
+      r.hit=true
+      hit(g,1-r.id,22,'e')
+    }
+    r.previous=length
+    return length<r.length
+  })
+}

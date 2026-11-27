@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Piratas en Ruinas</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#071c28;color:#f8e8c5;font:16px system-ui}#game{position:fixed;inset:0}#game canvas{display:block}
+#lobby{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 25%,#195365,#081d29 67%);z-index:2}
+#lobby[hidden],#hud[hidden]{display:none}section{width:min(90vw,540px);padding:38px;background:#102f3b;border:1px solid #678788;box-shadow:0 24px 80px #04131b}h1{font:48px Georgia;margin:0 0 18px}p{line-height:1.55}input,button{font:inherit;padding:10px;border-radius:4px;border:1px solid #577d84}input{width:8em;background:#071c28;color:white;text-transform:uppercase}button{background:#efcf94;color:#142832;cursor:pointer;font-weight:700}button:disabled{opacity:.55;cursor:default}#error{color:#ffaaa3;min-height:1.5em}#hud{position:fixed;inset:0;pointer-events:none;z-index:1;text-align:center}#score,#hint{background:#0a2b37e8;padding:8px 14px;display:table;margin:12px auto;border-radius:5px}#buffs{position:absolute;bottom:5%;left:0;right:0}#buffs button,#again{pointer-events:auto;margin:2px}#again[hidden]{display:none}
+#buffs button{min-width:106px;color:#e7f8ef;border-color:#6da695;background:linear-gradient(to top,#327763 0 var(--fill,100%),#183943 var(--fill,100%) 100%);transform-origin:center}
+#buffs button:disabled{opacity:.8}
+</style>
+<div id="game"></div>
+<div id="hud" hidden><div id="score"></div><div id="hint"></div><button id="again" hidden>Jugar otra vez</button><div id="buffs"></div></div>
+<div id="lobby"><section><h1>Piratas en Ruinas</h1><p>La marea dejó al descubierto el puerto hundido. Tú y otro capitán buscan el mismo botín para pagar sus deudas.</p><button id="create">Crear sala</button><form id="join"><p><input id="code" maxlength="6" required aria-label="Código de sala" placeholder="Código"> <button>Unirse</button></p></form><div id="error" role="status"></div></section></div>
+<script src="/phaser.js"></script><script type="module" src="/client.js"></script>

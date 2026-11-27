@@ -1,0 +1,192 @@
+const el = id => document.getElementById(id)
+const arena = await fetch('/arena').then(r=>r.json())
+const advance=(p,a,n)=>({x:p.x+Math.cos(a)*n,y:p.y+Math.sin(a)*n})
+let room, state, cameraPoint, session, pending=false
+async function api(path,data){
+  const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+  const result=await response.json()
+  if(!response.ok)throw new Error(result.error)
+  return result
+}
+async function enter(path,data){
+  el('error').textContent=''
+  if(pending)return
+  pending=true
+  try{
+    room=await api(path,data)
+    el('lobby').hidden=true
+    el('hud').hidden=false
+    poll()
+  }catch(e){el('error').textContent=e.message}finally{pending=false}
+}
+el('create').onclick=()=>enter('/create',{})
+el('join').onsubmit=e=>{e.preventDefault();enter('/join',{code:el('code').value.trim()})}
+async function poll(){
+  try{state=await api('/state',room)}
+  catch(e){el('hint').textContent=e.message}
+  setTimeout(poll,50)
+}
+function send(action,p={}){
+  if(room)void api('/input',{...room,action,x:p.x,y:p.y}).catch(e=>{el('hint').textContent=e.message})
+}
+el('again').onclick=()=>send('rematch')
+const buttons={}
+for(const [key,label] of Object.entries({armadura:'⛨ Armadura',cura:'✚ Cura',rapidez:'ϟ Rapidez',hielo:'❄ Hielo'})){
+  const button=document.createElement('button')
+  button.onclick=()=>send(key)
+  buttons[key]={button,label}
+  el('buffs').append(button)
+}
+class Sea extends Phaser.Scene {
+  create(){
+      const mar = this.add.graphics()
+      mar.fillStyle(0x0b6476)
+      mar.fillGradientStyle(0x0b6476, 0x0f8191, 0x0a566a, 0x087182)
+      mar.fillRect(0, 0, arena.width, arena.height)
+  
+      mar.lineStyle(2, 0x9ee6e8, 0.18)
+      for (let y = 65; y < arena.height - 40; y += 68) {
+        for (let x = 55 + (Math.floor(y / 68) % 2) * 35; x < arena.width - 45; x += 97) {
+          mar.lineBetween(x, y, x + 16 + (x + y) % 19, y)
+        }
+      }
+  
+      mar.lineStyle(24, 0x163d48)
+      mar.strokeRect(12, 12, arena.width - 24, arena.height - 24)
+      mar.lineStyle(3, 0x82d6cf, 0.65)
+      mar.strokeRect(28, 28, arena.width - 28 * 2, arena.height - 28 * 2)
+  
+      for (const { x, y, radio } of arena.islands) {
+        const halo = Math.min(37, radio * 0.45)
+        mar.fillStyle(0x57d9ca, 0.23).fillCircle(x, y, radio + halo)
+        mar.fillStyle(0x76e2bf, 0.33).fillCircle(x, y, radio + halo / 2)
+        mar.fillStyle(0xe8cb86).fillCircle(x, y, radio)
+        mar.lineStyle(4, 0xdff7df, 0.65).strokeCircle(x, y, radio + 2)
+        mar.fillStyle(0x548a58).fillCircle(x - 5, y - 7, radio * 0.76)
+        mar.fillStyle(0x2a634d).fillCircle(x + 12, y + 4, radio * 0.54)
+        mar.fillStyle(0x61896f).fillCircle(x - radio * 0.23, y + radio * 0.15, radio * 0.15)
+        mar.fillStyle(0x91a888).fillCircle(x - radio * 0.27, y + radio * 0.11, radio * 0.09)
+      }
+    this.world=this.add.graphics()
+    this.wake=this.add.graphics().setDepth(-0.1)
+    mar.setDepth(-1)
+    this.trails=[[],[]]
+    this.lastWake=[0,0]
+    this.hitTexts=[]
+    this.mini=this.add.graphics().setScrollFactor(0)
+    const cam=this.cameras.main
+    cam.setBounds(0,0,arena.width,arena.height)
+    this.input.mouse.disableContextMenu()
+    const aim=()=>cam.getWorldPoint(this.input.activePointer.x,this.input.activePointer.y)
+    this.input.on('pointerdown',p=>{if(p.button===2)send('navigate',aim())})
+    this.keys=this.input.keyboard.addKeys('Q,W,E,R,SPACE')
+    for(const k of ['Q','W','E','R'])this.keys[k].on('down',(key,event)=>{if(!event.repeat)send(k.toLowerCase(),aim())})
+  }
+  update(){
+    if(!state||!room)return
+    const p=state.ships[room.slot], rival=state.ships[1-room.slot], cam=this.cameras.main
+    const dist=Math.hypot(p.x-rival.x,p.y-rival.y)
+    const visible=dist<=490
+    if(session!==state.round || (this.lastTime??0)>state.time){
+      this.trails=[[],[]]
+      this.lastWake=[0,0]
+    }
+    this.lastTime=state.time
+    if(session!==state.round || !cameraPoint || Math.hypot(cameraPoint.x-p.x,cameraPoint.y-p.y)>750){
+      cameraPoint={x:p.x,y:p.y};session=state.round
+    }
+    cameraPoint.x+=(p.x-cameraPoint.x)*0.18
+    cameraPoint.y+=(p.y-cameraPoint.y)*0.18
+    cam.centerOn(cameraPoint.x,cameraPoint.y)
+    const g=this.world.clear()
+    const now=this.time.now
+    this.wake.clear()
+    for(const [id,boat] of state.ships.entries()){
+      const trail=this.trails[id]
+      const show=id===room.slot||visible
+      if(!show){trail.length=0;continue}
+      if((boat.speed>25||boat.dash)&&now-this.lastWake[id]>65){
+        const origin=advance(boat,boat.angle,-22)
+        trail.push({...origin,angle:boat.angle,at:now,dash:Boolean(boat.dash)})
+        this.lastWake[id]=now
+      }
+      while(trail.length&&now-trail[0].at>450)trail.shift()
+      for(const foam of trail){
+        const t=(now-foam.at)/450
+        const size=3+t*11
+        for(const side of [-1,1]){
+          const step=advance(foam,foam.angle+side*Math.PI/2,size)
+          this.wake.fillStyle(foam.dash?0xc1fff8:0x94e2e4,(1-t)*.42)
+            .fillCircle(step.x,step.y,2+t*4)
+        }
+      }
+    }
+    if(this.keys.SPACE.isDown)g.lineStyle(2,0x8eeef4,.6).strokeCircle(p.x,p.y,340)
+    if(p.goal)g.lineStyle(2,0xb3ffdb).strokeCircle(p.goal.x,p.goal.y,10)
+    const ship=(s,color)=>{
+      const local=([x,y])=>new Phaser.Math.Vector2(
+        s.x+x*Math.cos(s.angle)-y*Math.sin(s.angle),
+        s.y+x*Math.sin(s.angle)+y*Math.cos(s.angle),
+      )
+      const hull=[[-25,-12],[9,-12],[25,0],[9,12],[-25,12]].map(local)
+      const deck=[[-14,-6],[2,-6],[2,6],[-14,6]].map(local)
+      g.fillStyle(s===p?0xe9b872:0xce6b53).fillPoints(hull,true)
+      g.fillStyle(s===p?0x70452c:0x723528).fillPoints(deck,true)
+      g.fillStyle(0x11333b).fillRect(s.x-26,s.y-41,52,8)
+      g.fillStyle(color).fillRect(s.x-24,s.y-39,48*s.hp/100,4)
+      if(s.slow>state.time||s.shield>state.time||s.blind>state.time){
+        g.lineStyle(2,s.blind>state.time?0xcb8cff:0x8deaff).strokeCircle(s.x,s.y,32)
+      }
+    }
+    if(visible){if(p.auto)g.lineStyle(2,0xffca6a).strokeCircle(rival.x,rival.y,32);ship(rival,0xff6771)}
+    ship(p,0x82f9a5)
+    for(const b of state.shots)g.fillStyle(b.kind==='r'?0xc282ff:b.kind==='q'?0xff8d48:b.id===room.slot?0xffdf8a:0xff697a).fillCircle(b.x,b.y,b.radius)
+    for(const r of state.rays){
+      const charging=state.time<r.at
+      const n=charging?r.length:r.previous
+      const a=charging?r.start:advance(r.start,r.angle,Math.max(0,n-125)), b=advance(r.start,r.angle,n)
+      g.lineStyle(charging?28:16,r.id===room.slot?0x81e8ff:0xff7180,charging?.36:.85).lineBetween(a.x,a.y,b.x,b.y)
+      if(!charging)g.lineStyle(4,0xf6ffff).lineBetween(a.x,a.y,b.x,b.y)
+    }
+    this.hitTexts.forEach(text=>text.destroy())
+    this.hitTexts.length=0
+    for(const h of state.hits){
+      if(Math.hypot(h.x-p.x,h.y-p.y)>490)continue
+      const age=state.time-h.at
+      const color=h.kind==='r'?0xd29cff:h.kind==='e'?0x95efff:0xffdf98
+      if(h.amount>0){
+        this.hitTexts.push(this.add.text(h.x,h.y-25-age*68,'−'+h.amount,{
+          fontSize:'23px',fontStyle:'bold',color:'#'+color.toString(16),
+          stroke:'#10252c',strokeThickness:4,
+        }).setOrigin(.5).setAlpha(Math.max(0,1-age/.55)))
+      }
+      g.fillStyle(color,Math.max(0,.55-age)).fillCircle(h.x,h.y,11+age*25)
+      g.lineStyle(3,h.kind==='r'?0xd29cff:0xffdf98,Math.max(0,1-age/.55)).strokeCircle(h.x,h.y,12+age*75)
+    }
+    const m=this.mini.clear()
+    m.fillStyle(0x102e39,.95).fillRoundedRect(1222,20,198,124,6)
+    const dot=(s,c,r)=>m.fillStyle(c).fillCircle(1226+s.x*190/arena.width,24+s.y*116/arena.height,r)
+    for(const i of arena.islands)dot(i,0xd1ca89,Math.max(2,i.radio*.067))
+    dot(p,0x82f9a5,4)
+    if(visible)dot(rival,0xff697a,4)
+    el('score').textContent='Sala '+room.code+'  ·  Ronda '+state.round+'  ·  Tú '+state.score[room.slot]+' – '+state.score[1-room.slot]+' Rival'
+    const cooldown=k=>Math.max(0,Math.ceil((p.cool[k]??0)-state.time))
+    const instructions='Clic derecho: navegar o atacar · Espacio: alcance · '+['q','w','e','r'].map(k=>k.toUpperCase()+' '+(cooldown(k)||'✓')).join(' · ')
+    el('hint').textContent=({waiting:'Comparte el código de la sala con tu amigo',round:state.winner===room.slot?'Ronda ganada':'Ronda perdida',finished:state.winner===room.slot?'Ganaste el duelo':'El rival ganó el duelo',disconnected:'Tu rival perdió la conexión. Recarga para crear otra sala.'})[state.status]??instructions
+    el('again').hidden=state.status!=='finished'
+    for(const [k,{button,label}] of Object.entries(buttons)){
+      const left=cooldown(k)
+      button.disabled=Boolean(left)||state.status!=='playing'
+      const remaining=Math.max(0,(p.cool[k]??0)-state.time)
+      const full={armadura:15,cura:10,rapidez:14,hielo:12}[k]
+      button.style.setProperty('--fill',100*(1-Math.min(1,remaining/full))+'%')
+      const cooling=remaining>0
+      if(button.dataset.cooling!==undefined&&button.dataset.cooling!==String(cooling)){
+        button.animate([{transform:'scale(1.14)',filter:'brightness(1.65)'},{transform:'scale(1)',filter:'brightness(1)'}],{duration:280})
+      }
+      button.dataset.cooling=String(cooling)
+      button.textContent=label+(left?' · '+left+' s':'')
+    }
+  }
+}
+new Phaser.Game({type:Phaser.AUTO,parent:'game',backgroundColor:'#071c28',scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH,width:1440,height:810},scene:Sea})

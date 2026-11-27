@@ -34,7 +34,7 @@ const sonidos={
 const muestrasNavales={
   q:['cannon_fire_1',.40,1], w:['cannon_miss_1',.30,1.35],
   e:['cannon_fire_1',.29,.72], impacto:['cannon_hit_ship_short',.34,1.15],
-  reparar:['ship_ram_ship_shortened',.22,1.25],
+  r:['cegadora',.43,1], reparar:['reparacion',.31,1],
 }
 const grabaciones=new Map()
 for(const [archivo] of Object.values(muestrasNavales)){
@@ -428,10 +428,32 @@ class Sea extends Phaser.Scene {
         s.x+x*Math.cos(s.angle)-y*Math.sin(s.angle),
         s.y+x*Math.sin(s.angle)+y*Math.cos(s.angle),
       )
-      const hull=[[-25,-12],[9,-12],[25,0],[9,12],[-25,12]].map(local)
-      const deck=[[-14,-6],[2,-6],[2,6],[-14,6]].map(local)
-      g.fillStyle(s===p?0xe9b872:0xce6b53,s===p&&p.invisibleHasta>state.time?.42:1).fillPoints(hull,true)
-      g.fillStyle(s===p?0x70452c:0x723528,s===p&&p.invisibleHasta>state.time?.42:1).fillPoints(deck,true)
+      const alpha=s===p&&p.invisibleHasta>state.time?.42:1
+      const polygon=(points,shade,opacity=alpha)=>g.fillStyle(shade,opacity)
+        .fillPoints(points.map(local),true)
+      const line=(a,b,width,shade,opacity=alpha)=>{
+        const from=local(a),to=local(b)
+        g.lineStyle(width,shade,opacity).lineBetween(from.x,from.y,to.x,to.y)
+      }
+      const hull=[[-26,-9],[-21,-14],[6,-13],[17,-9],[29,0],[17,9],[6,13],[-21,14],[-26,9]]
+      const sombra=hull.map(local).map(v=>({x:v.x+3,y:v.y+4}))
+      g.fillStyle(0x06252e,.34*alpha).fillPoints(sombra,true)
+      polygon(hull,0x372017)
+      polygon([[-23,-8],[-19,-11],[6,-10],[17,-7],[25,0],[17,7],[6,10],[-19,11],[-23,8]],0xb87949)
+      for(const y of [-7,-3,1,5])line([-21,y],[Math.abs(y)>5?14:21,y],1,0x71472e)
+      for(const side of [-1,1]){
+        const y=side*12
+        line([-22,y],[7,y],2,0xe0ad69)
+        for(const x of [-16,-8,1])line([x,y-3*side],[x,y+2*side],2,0x263139)
+      }
+      polygon([[-23,-8],[-17,-9],[-17,9],[-23,8]],s===p?0x336c55:0xa54739)
+      polygon([[-15,-5],[6,-8],[12,4],[-8,8]],0x35261b,.48*alpha)
+      polygon([[-14,-7],[-8,-11],[1,-8],[8,-4],[10,4],[2,8],[-8,9],[-12,5]],0xb3ad94)
+      polygon([[-14,-7],[-8,-11],[1,-8],[8,-4],[3,-1],[-7,-2]],0xf0dfb4)
+      line([-11,-7],[-4,7],1,0x8e826c)
+      line([0,-6],[6,4],1,0x8e826c)
+      line([0,-1],[27,0],1,0x4a2b20)
+      line([22,0],[31,0],2,0xe0ad69)
       if(s.hp>0&&s.hp<=30){
         const foco=local([-10,0])
         const opacidad=s===p&&p.invisibleHasta>state.time?.22:1
@@ -451,7 +473,20 @@ class Sea extends Phaser.Scene {
     }
     if(visible){if(p.auto)g.lineStyle(2,0xffca6a).strokeCircle(rival.x,rival.y,32);ship(rival,0xff6771)}
     ship(p,0x82f9a5)
-    for(const b of state.shots)g.fillStyle(b.kind==='r'?0xc282ff:b.kind==='q'?0xff8d48:b.id===room.slot?0xffdf8a:0xff697a).fillCircle(b.x,b.y,b.radius)
+    for(const b of state.shots){
+      const heavy=b.kind==='q', blind=b.kind==='r'
+      const color=blind?0xbd73ff:heavy?0xff984b:b.id===room.slot?0xffdf8a:0xff697a
+      if(heavy||blind){
+        for(let i=6;i>=1;i--){
+          const tail=advance(b,b.angle,-Math.min(i*(blind?8:6), (blind?440:420)-b.left))
+          g.fillStyle(heavy&&i>2?0x483a35:color,(7-i)*.09)
+            .fillCircle(tail.x,tail.y,heavy?2+i*1.5:3+i)
+        }
+        g.lineStyle(2,color,.75).strokeCircle(b.x,b.y,b.radius+3+2*Math.sin(now/45))
+      }
+      g.fillStyle(color).fillCircle(b.x,b.y,b.radius)
+      if(heavy||blind)g.fillStyle(blind?0xf6dcff:0xffecb6).fillCircle(b.x,b.y,b.radius*.48)
+    }
     for(const r of state.rays){
       const charging=state.time<r.at
       const n=charging?r.length:r.previous
@@ -466,8 +501,17 @@ class Sea extends Phaser.Scene {
       const age=state.time-h.at
       const firma=[h.id,h.at,h.kind,h.amount].join(':')
       sonidosActuales.add(firma)
-      if(h.amount>0 && !this.sonidosVistos?.has(firma))sonar('impacto')
+      if(!this.sonidosVistos?.has(firma)){
+        if(h.kind==='r')sonar('r')
+        else if(h.amount>0)sonar('impacto')
+      }
       const color=h.kind==='r'?0xd29cff:h.kind==='e'?0x95efff:0xffdf98
+      if(h.kind==='q'||h.kind==='r'){
+        for(let i=0;i<9;i++){
+          const spark=advance(h,i*Math.PI*2/9,8+age*(75+i*9))
+          g.fillStyle(color,Math.max(0,1-age/.55)).fillCircle(spark.x,spark.y,2+ i%2)
+        }
+      }
       if(h.amount>0){
         const index=textosVisibles++
         this.hitTexts[index]??=this.add.text(0,0,'',{
@@ -507,7 +551,9 @@ class Sea extends Phaser.Scene {
         button.title=activo?'Detener reparación':listo?title:'Requiere daño, oro y 3 s fuera de combate'
         button.setAttribute('aria-pressed',String(activo))
         button.firstElementChild.textContent=activo?'■ Detener':'⚒ Reparar'
-        if(activo&&button.dataset.repairing!=='true')sonar(key)
+        if(p.hp>Number(button.dataset.hp)&&(activo||button.dataset.repairing==='true')&&state.status==='playing'&&button.dataset.round===String(state.round))sonar(key)
+        button.dataset.hp=String(p.hp)
+        button.dataset.round=String(state.round)
         button.dataset.repairing=String(activo)
         continue
       }

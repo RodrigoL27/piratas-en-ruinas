@@ -11,6 +11,8 @@ const files = Object.fromEntries(Object.entries({
   '/sfx/cannon_hit_ship_short.ogg': ['sfx/cannon_hit_ship_short.ogg', 'audio/ogg'],
   '/sfx/cannon_miss_1.ogg': ['sfx/cannon_miss_1.ogg', 'audio/ogg'],
   '/sfx/ship_ram_ship_shortened.ogg': ['sfx/ship_ram_ship_shortened.ogg', 'audio/ogg'],
+  '/sfx/cegadora.ogg': ['sfx/cegadora.ogg', 'audio/ogg'],
+  '/sfx/reparacion.ogg': ['sfx/reparacion.ogg', 'audio/ogg'],
   '/phaser.js': ['phaser.js', 'text/javascript; charset=utf-8'],
 }).map(([url,[file,type]]) => [url,[readFileSync(new URL('./public/'+file, import.meta.url)),type]]))
 const json = (res,status,data) => res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store'}).end(JSON.stringify(data))

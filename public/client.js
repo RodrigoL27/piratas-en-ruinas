@@ -18,11 +18,11 @@ document.addEventListener('pointerdown',()=>{
 
 // Capas de ruido filtrado para cañón, agua, madera y metales.
 const sonidos={
-  q:[[180,.32,.26,'lowpass'],[1250,.08,.11,'bandpass']],
-  w:[[650,.24,.14,'bandpass'],[2400,.12,.07,'highpass']],
+  q:[[140,.52,.36,'lowpass'],[430,.19,.18,'bandpass'],[1800,.045,.22,'bandpass']],
+  w:[[560,.31,.17,'bandpass'],[2600,.16,.12,'highpass']],
   e:[[135,.47,.2,'lowpass'],[1700,.3,.09,'bandpass']],
   r:[[380,.27,.12,'bandpass'],[1600,.07,.065,'highpass']],
-  impacto:[[260,.18,.19,'lowpass'],[1450,.065,.13,'bandpass']],
+  impacto:[[190,.26,.24,'lowpass'],[820,.12,.19,'bandpass'],[2400,.045,.12,'highpass']],
   armadura:[[1950,.11,.12,'bandpass'],[430,.17,.08,'bandpass']],
   cura:[[660,.22,.09,'bandpass'],[1200,.07,.06,'bandpass']],
   rapidez:[[1150,.16,.1,'bandpass'],[300,.13,.08,'lowpass']],
@@ -40,6 +40,18 @@ function sonar(tipo){
   }
 
   const ahora=audio.currentTime
+  if(tipo==='q'||tipo==='impacto'){
+    const golpe=audio.createOscillator()
+    const nivel=audio.createGain()
+    golpe.frequency.setValueAtTime(tipo==='q'?84:122,ahora)
+    golpe.frequency.exponentialRampToValueAtTime(32,ahora+.18)
+    nivel.gain.setValueAtTime(tipo==='q'?.22:.095,ahora)
+    nivel.gain.exponentialRampToValueAtTime(.001,ahora+.19)
+    golpe.connect(nivel).connect(audio.destination)
+    golpe.start(ahora)
+    golpe.stop(ahora+.2)
+    golpe.onended=()=>{golpe.disconnect();nivel.disconnect()}
+  }
   for(const [frecuencia,duracion,volumen,tipoFiltro] of sonidos[tipo]){
     const fuente=audio.createBufferSource()
     const filtro=audio.createBiquadFilter()
@@ -168,10 +180,16 @@ for(const [key,label,icon,full,hint] of [
     button.onclick=()=>send(key)
   }
   buttons.push({key,button,timer,badge,full,title,keyboard})
-  el(keyboard?'skills':'buffs').append(button)
+  if(key==='reparar'){
+    button.className='repair-action'
+    symbol.textContent='⚒ Reparar'
+    el('oro').after(button)
+  }else{
+    el(keyboard?'skills':'buffs').append(button)
+  }
 }
 function direccionBorde(posicion, longitud){
-  const margen=34
+  const margen=68
   if(posicion<0||posicion>longitud)return 0
   if(posicion<margen)return (posicion-margen)/margen
   if(posicion>longitud-margen)return (posicion-longitud+margen)/margen
@@ -246,7 +264,11 @@ class Sea extends Phaser.Scene {
     })
     canvas.addEventListener('pointerleave',()=>{this.ratonCamara=null})
     window.addEventListener('blur',()=>{this.ratonCamara=null})
-    this.keys.SHIFT.on('down',(_key,event)=>{if(!event?.repeat)this.camaraFija=!this.camaraFija})
+    this.keys.SHIFT.on('down',(_key,event)=>{
+      if(event?.repeat)return
+      this.camaraFija=!this.camaraFija
+      if(this.camaraFija)cameraPoint=null
+    })
     for(const k of ['Q','W','E','R'])this.keys[k].on('down',(key,event)=>{if(!event.repeat)send(k.toLowerCase(),aim())})
   }
   update(_time,delta){
@@ -286,10 +308,11 @@ class Sea extends Phaser.Scene {
       cameraPoint={x:p.x,y:p.y};session=state.round
     }
     if(this.camaraFija){
-      cameraPoint.x+=(p.x-cameraPoint.x)*0.18
-      cameraPoint.y+=(p.y-cameraPoint.y)*0.18
+      const seguimiento=1-Math.exp(-Math.min(delta,50)/24)
+      cameraPoint.x+=(p.x-cameraPoint.x)*seguimiento
+      cameraPoint.y+=(p.y-cameraPoint.y)*seguimiento
     }else if(this.ratonCamara){
-      const paso=Math.min(delta,50)*.62
+      const paso=Math.min(delta,50)*1.45
       const x=direccionBorde(this.ratonCamara.x,cam.width)
       const y=direccionBorde(this.ratonCamara.y,cam.height)
       cameraPoint.x=Phaser.Math.Clamp(cameraPoint.x+paso*x,cam.width/2,arena.width-cam.width/2)
@@ -393,6 +416,7 @@ class Sea extends Phaser.Scene {
         button.classList.toggle('spent',button.disabled)
         button.title=activo?'Detener reparación':listo?title:'Requiere daño, oro y 3 s fuera de combate'
         button.setAttribute('aria-pressed',String(activo))
+        button.firstElementChild.textContent=activo?'■ Detener':'⚒ Reparar'
         if(activo&&button.dataset.repairing!=='true')sonar(key)
         button.dataset.repairing=String(activo)
         continue

@@ -26,8 +26,11 @@
 .ability[data-key=r]{--accent:#ec9ddd}
 #oro{padding:4px 9px;border-radius:4px;background:#0a2b37e8;color:#f3ce77;font-size:12px}
 #oro.repairing{color:#8ff4ab}
+#repair-row{display:flex;align-items:center;gap:6px}
+#repair-row .repair-action{pointer-events:auto;padding:3px 7px;font-size:12px;color:#f6d887;background:#153b43;border:1px solid #88744b}
+#repair-row .repair-action.active{color:#a8ffc3;border-color:#6aac85}
 </style>
 <div id="game"></div>
-<div id="hud" hidden><div id="score"></div><div id="hint"></div><button id="again" hidden>Jugar otra vez</button><div id="ability-tray"><div id="oro"></div><div id="skills" aria-label="Habilidades"></div><div id="buffs" aria-label="Mejoras"></div></div></div>
+<div id="hud" hidden><div id="score"></div><div id="hint"></div><button id="again" hidden>Jugar otra vez</button><div id="ability-tray"><div id="repair-row"><div id="oro"></div></div><div id="skills" aria-label="Habilidades"></div><div id="buffs" aria-label="Mejoras"></div></div></div>
 <div id="lobby"><section><h1>Piratas en Ruinas</h1><p>La marea dejó al descubierto el puerto hundido. Tú y otro capitán buscan el mismo botín para pagar sus deudas.</p><button id="create">Crear sala</button><form id="join"><p><input id="code" maxlength="6" required aria-label="Código de sala" placeholder="Código"> <button>Unirse</button></p></form><div id="error" role="status"></div></section></div>
-<script src="/phaser.js"></script><script type="module" src="/client.js?v=mouse-camera-1"></script>
+<script src="/phaser.js"></script><script type="module" src="/client.js?v=camera-repair-2"></script>

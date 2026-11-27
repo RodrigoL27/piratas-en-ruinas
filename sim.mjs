@@ -13,7 +13,9 @@ const clamp = (n,min,max) => Math.max(min,Math.min(max,n))
 const range = 340
 const W_RECARGA = 8
 const W_MAX = 2
-const ORO_INICIAL = 12
+const ORO_MAXIMO = 100
+const VIDA_POR_REPARACION = 2
+const INTERVALO_REPARACION = 0.5
 const ESPERA_REPARACION = 3
 const invisible = (barco, time) => barco.invisibleHasta > time
 
@@ -73,7 +75,7 @@ function sail(a,b,slide=true) {
 function ships() {
   return [[160,160,0],[2640,1540,Math.PI]].map(([x,y,angle])=>({
     x,y,angle,hp:100,speed:0,goal:null,auto:false,cool:{},next:0,
-    shield:0,rapid:0,slow:0,blind:0,dash:null,wCargas:W_MAX,wRecarga:0,invisibleHasta:0,ultimoCombate:null,oro:ORO_INICIAL,ultimaAmenaza:0,proximaReparacion:0,reparando:false,reparacionDisponible:false,
+    shield:0,rapid:0,slow:0,blind:0,dash:null,wCargas:W_MAX,wRecarga:0,invisibleHasta:0,ultimoCombate:null,oro:ORO_MAXIMO,ultimaAmenaza:0,proximaReparacion:0,reparando:false,reparacionDisponible:false,
   }))
 }
 export const newDuel=()=>({ships:ships(),score:[0,0],round:1,status:'waiting',time:0,shots:[],rays:[],hits:[],winner:null})
@@ -106,7 +108,7 @@ export function command(g,id,input) {
       p.proximaReparacion=0
     } else if (puedeReparar(g,p,enemy)) {
       p.reparando=true
-      p.proximaReparacion=g.time+1
+      p.proximaReparacion=g.time+INTERVALO_REPARACION
     }
     return
   }
@@ -181,9 +183,10 @@ function reparar(g,p,e) {
     return
   }
   if (!p.reparando || g.time<p.proximaReparacion) return
-  p.hp++
-  p.oro--
-  p.proximaReparacion=g.time+1
+  const vida=Math.min(VIDA_POR_REPARACION,100-p.hp,p.oro)
+  p.hp+=vida
+  p.oro-=vida
+  p.proximaReparacion=g.time+INTERVALO_REPARACION
   p.reparacionDisponible=p.hp<100 && p.oro>0
   p.reparando=p.reparacionDisponible
 }

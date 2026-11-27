@@ -9,33 +9,52 @@ const mini={x:1226,y:24,width:190,height:116}
 const advance=(p,a,n)=>({x:p.x+Math.cos(a)*n,y:p.y+Math.sin(a)*n})
 let room, state, cameraPoint, session, pending=false
 let audio
-const tonos={
-  q:[155,52,'triangle'],w:[185,410,'sine'],e:[520,92,'sawtooth'],r:[350,120,'triangle'],
-  armadura:[240,145,'triangle'],cura:[440,660,'sine'],rapidez:[320,640,'triangle'],
-  hielo:[730,455,'sine'],invisibilidad:[220,85,'sine'],impacto:[105,40,'triangle'],
-}
+let ruido
 document.addEventListener('pointerdown',()=>{
   if(!globalThis.AudioContext)return
   audio??=new AudioContext()
   if(audio.state==='suspended')void audio.resume().catch(()=>{})
 },{passive:true})
 
+// Capas de ruido filtrado para cañón, agua, madera y metales.
+const sonidos={
+  q:[[180,.32,.26,'lowpass'],[1250,.08,.11,'bandpass']],
+  w:[[650,.24,.14,'bandpass'],[2400,.12,.07,'highpass']],
+  e:[[135,.47,.2,'lowpass'],[1700,.3,.09,'bandpass']],
+  r:[[380,.27,.12,'bandpass'],[1600,.07,.065,'highpass']],
+  impacto:[[260,.18,.19,'lowpass'],[1450,.065,.13,'bandpass']],
+  armadura:[[1950,.11,.12,'bandpass'],[430,.17,.08,'bandpass']],
+  cura:[[660,.22,.09,'bandpass'],[1200,.07,.06,'bandpass']],
+  rapidez:[[1150,.16,.1,'bandpass'],[300,.13,.08,'lowpass']],
+  hielo:[[3100,.14,.11,'highpass'],[900,.24,.065,'bandpass']],
+  invisibilidad:[[470,.39,.115,'bandpass']],
+  reparar:[[820,.14,.115,'bandpass'],[240,.21,.085,'lowpass']],
+}
+
 function sonar(tipo){
-  if(audio?.state!=='running')return
-  const [inicio,fin,onda]=tonos[tipo]
+  if(audio?.state!=='running'||!sonidos[tipo])return
+  if(!ruido){
+    ruido=audio.createBuffer(1,audio.sampleRate,audio.sampleRate)
+    const muestras=ruido.getChannelData(0)
+    for(let i=0;i<muestras.length;i++)muestras[i]=Math.random()*2-1
+  }
+
   const ahora=audio.currentTime
-  const oscilador=audio.createOscillator()
-  const ganancia=audio.createGain()
-  oscilador.type=onda
-  oscilador.frequency.setValueAtTime(inicio,ahora)
-  oscilador.frequency.exponentialRampToValueAtTime(fin,ahora+.14)
-  ganancia.gain.setValueAtTime(.001,ahora)
-  ganancia.gain.linearRampToValueAtTime(tipo==='e'?.038:.065,ahora+.018)
-  ganancia.gain.exponentialRampToValueAtTime(.001,ahora+.19)
-  oscilador.connect(ganancia).connect(audio.destination)
-  oscilador.start(ahora)
-  oscilador.stop(ahora+.2)
-  oscilador.onended=()=>{oscilador.disconnect();ganancia.disconnect()}
+  for(const [frecuencia,duracion,volumen,tipoFiltro] of sonidos[tipo]){
+    const fuente=audio.createBufferSource()
+    const filtro=audio.createBiquadFilter()
+    const ganancia=audio.createGain()
+    fuente.buffer=ruido
+    filtro.type=tipoFiltro
+    filtro.frequency.setValueAtTime(frecuencia,ahora)
+    filtro.frequency.exponentialRampToValueAtTime(frecuencia*.55,ahora+duracion)
+    filtro.Q.value=tipoFiltro==='bandpass'?1.3:.5
+    ganancia.gain.setValueAtTime(volumen,ahora)
+    ganancia.gain.exponentialRampToValueAtTime(.001,ahora+duracion)
+    fuente.connect(filtro).connect(ganancia).connect(audio.destination)
+    fuente.start(ahora,Math.random()*.4,duracion)
+    fuente.onended=()=>{fuente.disconnect();filtro.disconnect();ganancia.disconnect()}
+  }
 }
 
 async function api(path,data){
@@ -123,7 +142,8 @@ for(const [key,label,icon,full,hint] of [
   ['e','Tormenta','ϟ',6,'Rayo con aviso'],
   ['r','Cegadora','◉',14,'Bloquea los básicos del rival'],
   ['armadura','Armadura','⛨',15,'Reduce el daño recibido'],
-  ['cura','Cura','⚗',10,'Recupera hasta 12 de vida'],
+  ['cura','Cura','⚗',10,'Recupera hasta 12 de vida al instante'],
+  ['reparar','Reparar casco','⚒',0,'Gasta oro para reparar lentamente fuera de combate'],
   ['rapidez','Rapidez','⇶',14,'Acelera tus disparos básicos'],
   ['hielo','Hielo','❄',12,'Ralentiza al rival fijado'],
   ['invisibilidad','Invisibilidad','⚑',30,'Te oculta hasta 15 s fuera de combate'],
@@ -150,6 +170,14 @@ for(const [key,label,icon,full,hint] of [
   buttons.push({key,button,timer,badge,full,title,keyboard})
   el(keyboard?'skills':'buffs').append(button)
 }
+function direccionBorde(posicion, longitud){
+  const margen=34
+  if(posicion<0||posicion>longitud)return 0
+  if(posicion<margen)return (posicion-margen)/margen
+  if(posicion>longitud-margen)return (posicion-longitud+margen)/margen
+  return 0
+}
+
 class Sea extends Phaser.Scene {
   create(){
       const mar = this.add.graphics()
@@ -204,7 +232,21 @@ class Sea extends Phaser.Scene {
 
       if(p.button===2)send('navigate',aim())
     })
-    this.keys=this.input.keyboard.addKeys('Q,W,E,R,SPACE')
+    this.keys=this.input.keyboard.addKeys('Q,W,E,R,SPACE,SHIFT')
+    this.camaraFija=true
+    const canvas=this.game.canvas
+    canvas.addEventListener('pointermove',event=>{
+      if(event.pointerType!=='mouse')return
+      const rect=canvas.getBoundingClientRect()
+      if(!rect.width||!rect.height)return
+      this.ratonCamara={
+        x:(event.clientX-rect.left)*cam.width/rect.width,
+        y:(event.clientY-rect.top)*cam.height/rect.height,
+      }
+    })
+    canvas.addEventListener('pointerleave',()=>{this.ratonCamara=null})
+    window.addEventListener('blur',()=>{this.ratonCamara=null})
+    this.keys.SHIFT.on('down',(_key,event)=>{if(!event?.repeat)this.camaraFija=!this.camaraFija})
     for(const k of ['Q','W','E','R'])this.keys[k].on('down',(key,event)=>{if(!event.repeat)send(k.toLowerCase(),aim())})
   }
   update(_time,delta){
@@ -240,11 +282,19 @@ class Sea extends Phaser.Scene {
       this.lastWake=[0,0]
     }
     this.lastTime=state.time
-    if(session!==state.round || !cameraPoint || Math.hypot(cameraPoint.x-p.x,cameraPoint.y-p.y)>750){
+    if(session!==state.round || !cameraPoint || (this.camaraFija && Math.hypot(cameraPoint.x-p.x,cameraPoint.y-p.y)>750)){
       cameraPoint={x:p.x,y:p.y};session=state.round
     }
-    cameraPoint.x+=(p.x-cameraPoint.x)*0.18
-    cameraPoint.y+=(p.y-cameraPoint.y)*0.18
+    if(this.camaraFija){
+      cameraPoint.x+=(p.x-cameraPoint.x)*0.18
+      cameraPoint.y+=(p.y-cameraPoint.y)*0.18
+    }else if(this.ratonCamara){
+      const paso=Math.min(delta,50)*.62
+      const x=direccionBorde(this.ratonCamara.x,cam.width)
+      const y=direccionBorde(this.ratonCamara.y,cam.height)
+      cameraPoint.x=Phaser.Math.Clamp(cameraPoint.x+paso*x,cam.width/2,arena.width-cam.width/2)
+      cameraPoint.y=Phaser.Math.Clamp(cameraPoint.y+paso*y,cam.height/2,arena.height-cam.height/2)
+    }
     cam.centerOn(cameraPoint.x,cameraPoint.y)
     const g=this.world.clear()
     const now=this.time.now
@@ -327,7 +377,7 @@ class Sea extends Phaser.Scene {
     dot(p,0x82f9a5,4)
     if(visible)dot(rival,0xff697a,4)
     el('score').textContent='Sala '+room.code+'  ·  Ronda '+state.round+'  ·  Tú '+state.score[room.slot]+' – '+state.score[1-room.slot]+' Rival'
-    const instructions='Clic derecho: navegar o atacar · Minimapa: navegar · Espacio: alcance'
+    const instructions='Clic derecho: navegar o atacar · Espacio: alcance · '+(this.camaraFija?'Shift: liberar cámara':'Mouse al borde: mover cámara · Shift: seguir barco')
     el('hint').textContent=({waiting:'Comparte el código de la sala con tu amigo',round:state.winner===room.slot?'Ronda ganada':'Ronda perdida',finished:state.winner===room.slot?'Ganaste el duelo':'El rival ganó el duelo',disconnected:'Tu rival perdió la conexión. Recarga para crear otra sala.'})[state.status]??instructions
     el('again').hidden=state.status!=='finished'
     const oro=el('oro')
@@ -335,6 +385,18 @@ class Sea extends Phaser.Scene {
     if(oro.textContent!==textoOro)oro.textContent=textoOro
     oro.classList.toggle('repairing',Boolean(p.reparando))
     for(const {key,button,timer,badge,full,title,keyboard} of buttons){
+      if(key==='reparar'){
+        const activo=Boolean(p.reparando)
+        const listo=Boolean(p.reparacionDisponible)
+        button.disabled=state.status!=='playing'||(!listo&&!activo)
+        button.classList.toggle('active',activo)
+        button.classList.toggle('spent',button.disabled)
+        button.title=activo?'Detener reparación':listo?title:'Requiere daño, oro y 3 s fuera de combate'
+        button.setAttribute('aria-pressed',String(activo))
+        if(activo&&button.dataset.repairing!=='true')sonar(key)
+        button.dataset.repairing=String(activo)
+        continue
+      }
       const hiddenFor=key==='invisibilidad'?Math.max(0,p.invisibleHasta-state.time):0
       const combat=key==='invisibilidad'?Math.max(0,5-(state.time-(p.ultimoCombate??-Infinity))):0
       const w=key==='w'

@@ -73,7 +73,7 @@ function sail(a,b,slide=true) {
 function ships() {
   return [[160,160,0],[2640,1540,Math.PI]].map(([x,y,angle])=>({
     x,y,angle,hp:100,speed:0,goal:null,auto:false,cool:{},next:0,
-    shield:0,rapid:0,slow:0,blind:0,dash:null,wCargas:W_MAX,wRecarga:0,invisibleHasta:0,ultimoCombate:null,oro:ORO_INICIAL,ultimaAmenaza:0,proximaReparacion:0,reparando:false,
+    shield:0,rapid:0,slow:0,blind:0,dash:null,wCargas:W_MAX,wRecarga:0,invisibleHasta:0,ultimoCombate:null,oro:ORO_INICIAL,ultimaAmenaza:0,proximaReparacion:0,reparando:false,reparacionDisponible:false,
   }))
 }
 export const newDuel=()=>({ships:ships(),score:[0,0],round:1,status:'waiting',time:0,shots:[],rays:[],hits:[],winner:null})
@@ -97,6 +97,16 @@ export function command(g,id,input) {
       p.auto=true
     } else {
       p.goal=bounded(point)
+    }
+    return
+  }
+  if (action==='reparar') {
+    if (p.reparando) {
+      p.reparando=false
+      p.proximaReparacion=0
+    } else if (puedeReparar(g,p,enemy)) {
+      p.reparando=true
+      p.proximaReparacion=g.time+1
     }
     return
   }
@@ -157,21 +167,25 @@ function hit(g,id,amount,kind) {
   g.status=g.score[1-id]===2?'finished':'round'
   g.resume=g.time+1.7
 }
+function puedeReparar(g,p,e) {
+  return (invisible(e,g.time) || distance(p,e)>range) && p.hp<100 && p.oro>0 &&
+    g.time-Math.max(p.ultimaAmenaza,p.ultimoCombate??0)>=ESPERA_REPARACION
+}
+
 function reparar(g,p,e) {
   if (!invisible(e,g.time) && distance(p,e)<=range) p.ultimaAmenaza=g.time
-  const aSalvo = g.time-Math.max(p.ultimaAmenaza,p.ultimoCombate??0)>=ESPERA_REPARACION
-  if (!aSalvo || p.hp>=100 || p.oro===0) {
+  p.reparacionDisponible=puedeReparar(g,p,e)
+  if (!p.reparacionDisponible) {
     p.proximaReparacion=0
     p.reparando=false
     return
   }
-  if (!p.proximaReparacion) p.proximaReparacion=g.time
-  p.reparando=true
-  if (g.time<p.proximaReparacion) return
+  if (!p.reparando || g.time<p.proximaReparacion) return
   p.hp++
   p.oro--
   p.proximaReparacion=g.time+1
-  p.reparando=p.hp<100 && p.oro>0
+  p.reparacionDisponible=p.hp<100 && p.oro>0
+  p.reparando=p.reparacionDisponible
 }
 
 export function tick(g,dt) {

@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { arena, newDuel, command, tick } from './sim.mjs'
+import { arena, newDuel, command, tick, vistaDuelo } from './sim.mjs'
 
 const rooms = new Map()
 const files = Object.fromEntries(Object.entries({
@@ -57,13 +57,13 @@ const server = createServer(async (req,res) => {
       res.on('close', () => {
         if (room.streams.get(slot) === res) room.streams.delete(slot)
       })
-      res.write(JSON.stringify(room.duel)+'\n')
+      res.write(JSON.stringify(vistaDuelo(room.duel,slot))+'\n')
       return
     }
     if (url.pathname !== '/state' && url.pathname !== '/input') return json(res,404,{error:'Ruta desconocida'})
     room.seen[slot] = now
     if (url.pathname === '/input') command(room.duel,slot,data)
-    return json(res,200,room.duel)
+    return json(res,200,vistaDuelo(room.duel,slot))
   } catch {
     if (!res.headersSent) json(res,400,{error:'Solicitud inválida'})
   }
@@ -83,12 +83,10 @@ setInterval(() => {
     else tick(room.duel,0.04)
 
     if (room.streams.size) {
-      const snapshot = JSON.stringify(room.duel)+'\n'
-      for (const res of room.streams.values()) {
-        if (!res.destroyed && !res.writableEnded && !res.writableNeedDrain) res.write(snapshot)
+      for (const [slot,res] of room.streams) {
+        if (!res.destroyed && !res.writableEnded && !res.writableNeedDrain) res.write(JSON.stringify(vistaDuelo(room.duel,slot))+'\n')
       }
     }
   }
 },40).unref()
 server.listen(Number(process.env.PORT || 3000),'0.0.0.0',() => console.log('Piratas en Ruinas · puerto '+server.address().port))
-  
